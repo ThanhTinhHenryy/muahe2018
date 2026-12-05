@@ -1,36 +1,59 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# muahe2018
 
-## Getting Started
+Ứng dụng demo phòng live audio, xây dựng bằng Next.js App Router, TypeScript, Tailwind CSS và Supabase.
 
-First, run the development server:
+## Yêu cầu
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- Node.js phiên bản LTS (khuyến nghị 20.9 trở lên)
+- npm
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Cài đặt và chạy
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Cài thư viện: `npm install`.
+2. Tạo một project trên [Supabase](https://supabase.com/dashboard).
+3. Trong Supabase, vào **Authentication → Sign In / Providers** và bật **Anonymous Sign-Ins**. Với đăng ký email/mật khẩu demo, vào **Authentication → Providers → Email** hoặc **Authentication → Sign In / Providers**, tắt **Confirm email** để tài khoản vào thẳng app.
+4. Vào **Project Settings → API** để lấy Project URL và anon/public key.
+5. Tạo file `.env.local` ở thư mục gốc từ `.env.example`, rồi điền `NEXT_PUBLIC_SUPABASE_URL` và `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+6. Chạy schema theo đúng giai đoạn, mỗi lần mở file tương ứng rồi copy toàn bộ vào **SQL Editor**:
+	- Giai đoạn 2: `supabase/schemas/02_profiles.sql` — tạo bảng hồ sơ.
+	- Giai đoạn 3: `supabase/schemas/03_rooms.sql` — tạo bảng phòng; chỉ chạy sau schema Giai đoạn 2.
+	- Upload media: `supabase/schemas/04_media.sql` — thêm ảnh avatar/nền phòng và Storage bucket.
+7. Chạy ứng dụng: `npm run dev`, rồi mở `http://localhost:3000`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Không gửi khóa qua chat và không đưa `.env.local` lên Git. Chỉ dùng anon/publishable key ở trình duyệt; không đưa service-role key vào code client.
 
-## Learn More
+## Kiểm tra
 
-To learn more about Next.js, take a look at the following resources:
+- `npm run lint` — kiểm tra quy tắc code.
+- `npm run build` — tạo bản build production.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Cấu hình dịch vụ
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Các tên biến được liệt kê trong `.env.example`. `SUPABASE_SERVICE_ROLE_KEY` và `LIVEKIT_API_SECRET` chưa được sử dụng ở giai đoạn này; nếu thêm sau, chỉ dùng phía server và tuyệt đối không đổi thành biến `NEXT_PUBLIC_*`.
 
-## Deploy on Vercel
+## Đăng nhập demo
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Người dùng có thể đăng ký hoặc đăng nhập bằng email/mật khẩu. Hồ sơ tên hiển thị và avatar được lưu vào bảng `profiles`. Có thể giữ nút “Chơi thử không tài khoản” để tạo phiên Supabase Anonymous; phiên này sẽ mất khi đăng xuất hoặc xóa dữ liệu trình duyệt. Row Level Security chỉ cho phép người dùng đọc hoặc sửa hồ sơ của chính mình.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Phòng live (Giai đoạn 3)
+
+Người dùng đã đăng nhập có thể tạo phòng (tên và mô tả), xem danh sách phòng đang live và kết thúc phòng của mình. Danh sách tự làm mới mỗi 15 giây. RLS chỉ cho phép chủ phòng tạo hoặc kết thúc phòng.
+
+## Audio LiveKit (Giai đoạn 4)
+
+Sau khi đặt `LIVEKIT_URL`, `LIVEKIT_API_KEY` và `LIVEKIT_API_SECRET` trong `.env.local`, tải lại app và bấm `Phát live` nếu bạn là host hoặc `Vào nghe phòng` nếu là người nghe. Route `/api/livekit/token` xác thực session Supabase, kiểm tra phòng đang live và chỉ cấp quyền phát micro cho host. Chỉ giữ `LIVEKIT_API_SECRET` phía server; không thêm tiền tố `NEXT_PUBLIC_` cho secret.
+
+## Cấu trúc chính
+
+- `src/app/` — trang và layout của Next.js App Router.
+- `public/` — tài nguyên tĩnh.
+- `src/lib/supabase/client.ts` — khởi tạo Supabase client phía trình duyệt bằng public key.
+- `src/app/profile-setup.tsx` — đăng ký/đăng nhập email-mật khẩu, anonymous demo và chọn emoji avatar.
+- `src/app/room-lobby.tsx` — tạo phòng và xem danh sách phòng live.
+- `src/app/api/livekit/token/route.ts` — xác thực người dùng và tạo LiveKit access token phía server.
+- `src/app/room/[roomId]/` — giao diện phòng audio, bật micro cho host và chỉ nghe cho listener.
+- `supabase/schemas/02_profiles.sql` — SQL của Giai đoạn 2 (hồ sơ).
+- `supabase/schemas/03_rooms.sql` — SQL của Giai đoạn 3 (phòng; phụ thuộc Giai đoạn 2).
+- `supabase/schemas/04_media.sql` — SQL upload avatar và ảnh nền; giới hạn ảnh 5MB, JPG/PNG/WebP.
+- `supabase/schemas/06_chat.sql` — SQL chat realtime trong phòng.
+- `.env.example` — danh sách tên biến môi trường mẫu, không chứa giá trị khóa.
