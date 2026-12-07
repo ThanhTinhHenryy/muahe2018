@@ -1,8 +1,8 @@
 # PROGRESS
 
 ## Trạng thái hiện tại
-- Giai đoạn đang làm: 6 - Chat realtime trong phòng
-- Phần trăm hoàn thành ước lượng: 88%
+- Giai đoạn đang làm: 6 - Chat realtime và quản lý phòng (mã đã hoàn thiện, chờ xác nhận trên Supabase)
+- Phần trăm hoàn thành ước lượng: 92%
 
 ## Đã hoàn thành
 - [x] Khởi tạo Next.js App Router + TypeScript + Tailwind CSS + ESLint (package.json, src/app/)
@@ -20,6 +20,12 @@
 - [x] Cập nhật giao diện responsive và hướng dẫn schema (src/app/globals.css, README.md)
 - [x] Người dùng xác nhận đã tạo được phòng trên Supabase.
 - [x] Người dùng xác nhận các thao tác phòng đã hoạt động (phòng hiển thị và kết thúc được).
+- [x] Thêm chat realtime trong phòng, gửi ảnh và schema tính năng phòng (supabase/schemas/06_chat.sql, supabase/schemas/07_room_features.sql).
+- [x] Thêm trang quản trị `/admin`, API quản trị và xác thực cookie phía server.
+- [x] Chủ phòng có thể bổ nhiệm/gỡ quản lý; chủ phòng và quản lý có thể cấm chat hoặc kick, không thể tác động chủ phòng.
+- [x] Lưu thông báo quản lý vào `room_events` và đồng bộ tới người trong phòng qua Supabase Realtime.
+- [x] Giữ tài khoản admin mặc định chỉ trong development; production yêu cầu cấu hình thông tin đăng nhập riêng.
+- [x] `npm run lint` và `npm run build` thành công cho các thay đổi quản trị và quản lý phòng.
 
 ## Đang dở / lỗi đã biết
 - [ ] Trang chủ đã redesign; đang chờ chạy thử giao diện mới trên desktop/mobile.
@@ -27,14 +33,17 @@
 - [ ] Chưa chạy supabase/schemas/04_media.sql để tạo bucket avatar/nền phòng.
 - [ ] Chưa thử upload avatar hoặc ảnh nền thực tế.
 - [ ] Chưa chạy supabase/schemas/06_chat.sql để tạo bảng chat/Realtime.
-- [ ] Chưa thử gửi/nhận tin realtime bằng hai cửa sổ.
+- [ ] Chưa chạy bản cập nhật supabase/schemas/07_room_features.sql để tạo quyền quản lý, cấm chat và thông báo phòng.
+- [ ] Chưa thử chat, cấm chat, kick, phân quyền quản lý và thông báo realtime bằng nhiều người dùng.
+- [ ] Chưa xác nhận đăng nhập trang `/admin` với cấu hình môi trường thật.
 - [ ] Giai đoạn 5 xin mic vẫn để sau.
-- [ ] Chat, reactions và quà ảo sẽ làm ở Giai đoạn 6.
+- [ ] Reactions và quà ảo vẫn chưa triển khai.
 
 ## Bước tiếp theo
-1. Chạy supabase/schemas/06_chat.sql trong Supabase SQL Editor để tạo bảng tin nhắn và bật Realtime publication.
-2. Tải lại app, vào cùng một phòng bằng hai người dùng/cửa sổ và gửi tin.
-3. Sau khi chat realtime chạy ổn, tiếp reactions/quà ảo hoặc Giai đoạn 5 xin mic theo thứ tự đã chốt.
+1. Chạy `supabase/schemas/04_media.sql`, `06_chat.sql` và bản cập nhật `07_room_features.sql` theo thứ tự trong Supabase SQL Editor.
+2. Thử chat, cấm/gỡ cấm chat, kick, bổ nhiệm/gỡ quản lý và kiểm tra thông báo trên nhiều phiên người dùng.
+3. Cấu hình credential admin, `ADMIN_SESSION_SECRET` và các khóa dịch vụ phía server; thử đăng nhập `/admin`.
+4. Sau khi xác nhận các luồng hiện tại, tiếp tục reactions/quà ảo hoặc Giai đoạn 5 xin mic theo thứ tự đã chốt.
 
 ## Quyết định đã chốt
 - Dùng npm và thư mục src/ cho mã ứng dụng.
@@ -42,14 +51,22 @@
 - Đăng nhập demo dùng Supabase Anonymous Auth; hồ sơ hiển thị lưu ở bảng profiles.
 - Avatar dùng bộ emoji dựng sẵn, không cần Storage/upload.
 - Không thêm khóa bí mật thật vào repository; .env.example chỉ ghi tên biến.
+- Mặc định admin `admin/admin123` chỉ dành cho development; production phải đặt credential riêng.
 
 ## Cấu hình và lệnh cần nhớ
-- Biến môi trường cần có về sau: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
+- Biến môi trường: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET; production admin cần ADMIN_USERNAME, ADMIN_PASSWORD và secret ký phiên.
 - Chạy local: npm run dev
 - Kiểm tra: npm run lint; npm run build
 - Deploy: Vercel (cấu hình biến môi trường tại Vercel khi đến giai đoạn deploy)
 
 ## Nhật ký
+### 2026-12-07 (quản trị và quản lý phòng)
+- Thêm trang `/admin`, các API quản trị và xác thực phiên admin phía server; mặc định local không được dùng ở production.
+- Thêm quyền chủ phòng bổ nhiệm quản lý; quản lý được cấm chat/kick nhưng không thể tác động chủ phòng.
+- Lưu thông báo cấm chat, kick và thay đổi quản lý vào `room_events`, đồng bộ realtime tới người trong phòng.
+- Cập nhật README và schema 07; cần chạy schema trên Supabase và kiểm tra với nhiều phiên người dùng.
+- `npm run lint` và `npm run build` thành công; các thay đổi ứng dụng đã được push lên GitHub.
+
 ### 2026-12-05 (sửa schema chat realtime)
 - SQL publication chat lỗi syntax ở `end;` dòng cuối; đã sửa thành `end if;` trong block PL/pgSQL rồi `end $$;`.
 - Chạy lại toàn bộ supabase/schemas/06_chat.sql trong Supabase SQL Editor.
