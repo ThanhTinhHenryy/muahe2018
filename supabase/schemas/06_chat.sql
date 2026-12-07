@@ -14,6 +14,14 @@ create index if not exists room_messages_room_created_idx
 
 alter table public.room_messages enable row level security;
 grant select, insert on public.room_messages to authenticated;
+grant select, delete on public.room_messages to service_role;
+
+drop policy if exists "Users can read their own profile" on public.profiles;
+drop policy if exists "Authenticated users can read profiles" on public.profiles;
+create policy "Authenticated users can read profiles"
+  on public.profiles for select
+  to authenticated
+  using (true);
 
 drop policy if exists "Members can read live room messages" on public.room_messages;
 create policy "Members can read live room messages"

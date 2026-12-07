@@ -18,6 +18,8 @@
 	- Giai đoạn 2: `supabase/schemas/02_profiles.sql` — tạo bảng hồ sơ.
 	- Giai đoạn 3: `supabase/schemas/03_rooms.sql` — tạo bảng phòng; chỉ chạy sau schema Giai đoạn 2.
 	- Upload media: `supabase/schemas/04_media.sql` — thêm ảnh avatar/nền phòng và Storage bucket.
+	- Chat phòng: `supabase/schemas/06_chat.sql` — tạo chat realtime; chạy sau schema Giai đoạn 2 và 3.
+	- Tính năng phòng: `supabase/schemas/07_room_features.sql` — lượt thích, cấm chat, quản lý phòng và thông báo realtime; chạy sau các schema 02, 03, 04 và 06.
 7. Chạy ứng dụng: `npm run dev`, rồi mở `http://localhost:3000`.
 
 Không gửi khóa qua chat và không đưa `.env.local` lên Git. Chỉ dùng anon/publishable key ở trình duyệt; không đưa service-role key vào code client.
@@ -29,7 +31,7 @@ Không gửi khóa qua chat và không đưa `.env.local` lên Git. Chỉ dùng 
 
 ## Cấu hình dịch vụ
 
-Các tên biến được liệt kê trong `.env.example`. `SUPABASE_SERVICE_ROLE_KEY` và `LIVEKIT_API_SECRET` chưa được sử dụng ở giai đoạn này; nếu thêm sau, chỉ dùng phía server và tuyệt đối không đổi thành biến `NEXT_PUBLIC_*`.
+Các tên biến được liệt kê trong `.env.example`. `SUPABASE_SERVICE_ROLE_KEY` và `LIVEKIT_API_SECRET` chỉ được dùng phía server; tuyệt đối không đổi thành biến `NEXT_PUBLIC_*`.
 
 ## Đăng nhập demo
 
@@ -42,6 +44,10 @@ Người dùng đã đăng nhập có thể tạo phòng (tên và mô tả), xe
 ## Audio LiveKit (Giai đoạn 4)
 
 Sau khi đặt `LIVEKIT_URL`, `LIVEKIT_API_KEY` và `LIVEKIT_API_SECRET` trong `.env.local`, tải lại app và bấm `Phát live` nếu bạn là host hoặc `Vào nghe phòng` nếu là người nghe. Route `/api/livekit/token` xác thực session Supabase, kiểm tra phòng đang live và chỉ cấp quyền phát micro cho host. Chỉ giữ `LIVEKIT_API_SECRET` phía server; không thêm tiền tố `NEXT_PUBLIC_` cho secret.
+
+## Quản lý phòng live
+
+Chủ phòng có thể bổ nhiệm/gỡ quản lý trong danh sách thành viên. Chủ phòng và quản lý được cấm chat hoặc kick thành viên; không ai ngoài chủ phòng có thể cấm chat hay kick chủ phòng. Các thao tác được lưu thành thông báo realtime để mọi người trong phòng cùng thấy. Cần chạy `supabase/schemas/07_room_features.sql` và cấu hình `SUPABASE_SERVICE_ROLE_KEY` cùng các biến LiveKit ở server.
 
 ## Cấu trúc chính
 

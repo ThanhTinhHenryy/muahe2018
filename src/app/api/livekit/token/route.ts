@@ -46,27 +46,63 @@ export async function POST(request: Request) {
   const userId = authData.user.id;
   const { data: room, error: roomError } = await supabase
     .from("rooms")
-    .select("id, host_id, title, is_live")
+    .select("id, host_id, title, description, cover_url, created_at, is_live, like_count")
     .eq("id", roomId)
     .eq("is_live", true)
     .maybeSingle();
 
-  if (roomError || !room) {
+  if (roomError) {
+    return NextResponse.json(
+      { error: "Chưa cấu hình đầy đủ phòng live. Hãy chạy supabase/schemas/07_room_features.sql." },
+      { status: 500 },
+    );
+  }
+  if (!room) {
     return NextResponse.json({ error: "Phòng không tồn tại hoặc đã kết thúc." }, { status: 404 });
+  }
+
+  const { data: existingLike, error: likeError } = await supabase
+    .from("room_likes")
+    .select("room_id")
+    .eq("room_id", roomId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (likeError) {
+    return NextResponse.json(
+      { error: "Chưa cấu hình chức năng tim phòng. Hãy chạy supabase/schemas/07_room_features.sql." },
+      { status: 500 },
+    );
   }
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, avatar")
+    .select("display_name, avatar, avatar_url")
     .eq("id", userId)
     .maybeSingle();
 
   const isHost = room.host_id === userId;
+  let hostProfile = isHost ? profile : null;
+
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!hostProfile && serviceRoleKey) {
+    const adminSupabase = createClient(supabaseUrl, serviceRoleKey);
+    const { data } = await adminSupabase
+      .from("profiles")
+      .select("display_name, avatar, avatar_url")
+      .eq("id", room.host_id)
+      .maybeSingle();
+    hostProfile = data;
+  }
+
   const displayName = profile?.display_name || "Người nghe";
   const accessTokenResult = new AccessToken(apiKey, apiSecret, {
     identity: userId,
     name: displayName,
-    metadata: JSON.stringify({ avatar: profile?.avatar || "🎧", isHost }),
+    metadata: JSON.stringify({
+      avatar: profile?.avatar || "🎧",
+      avatarUrl: profile?.avatar_url || null,
+      isHost,
+    }),
   });
 
   accessTokenResult.addGrant({
@@ -81,6 +117,15 @@ export async function POST(request: Request) {
     liveKitUrl,
     token: await accessTokenResult.toJwt(),
     roomName: room.title,
+    roomDescription: room.description,
+    coverUrl: room.cover_url,
+    createdAt: room.created_at,
+    hostId: room.host_id,
+    hostName: hostProfile?.display_name || "DJ",
+    hostAvatar: hostProfile?.avatar || "🎧",
+    hostAvatarUrl: hostProfile?.avatar_url || null,
     isHost,
+    likeCount: room.like_count,
+    hasLiked: Boolean(existingLike),
   });
 }

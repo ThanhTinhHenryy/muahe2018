@@ -4,6 +4,18 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import Image from "next/image";
 import { getSupabaseClient } from "@/lib/supabase/client";
+import {
+  CloseIcon,
+  HeadphonesIcon,
+  HeartIcon,
+  HomeIcon,
+  ImageIcon,
+  LogOutIcon,
+  PlusIcon,
+  RadioIcon,
+  RefreshIcon,
+  SearchIcon,
+} from "@/components/icons";
 
 type Room = {
   id: string;
@@ -12,26 +24,37 @@ type Room = {
   description: string;
   cover_url?: string | null;
   created_at: string;
+  like_count: number;
 };
 
 type RoomLobbyProps = {
   userId: string;
   displayName: string;
   avatar: string;
+  avatarUrl?: string | null;
   onSignOut: () => void;
 };
 
-export default function RoomLobby({ userId, displayName, avatar, onSignOut }: RoomLobbyProps) {
+export default function RoomLobby({
+  userId,
+  displayName,
+  avatar,
+  avatarUrl = null,
+  onSignOut,
+}: RoomLobbyProps) {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [showCreateRoom, setShowCreateRoom] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState("");
+  const [likedRoomIds, setLikedRoomIds] = useState<Set<string>>(new Set());
+  const [likingRoomId, setLikingRoomId] = useState("");
 
   const filteredRooms = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -41,35 +64,92 @@ export default function RoomLobby({ userId, displayName, avatar, onSignOut }: Ro
     );
   }, [rooms, search]);
 
-  const loadRooms = useCallback(async () => {
+  const loadRooms = useCallback(async (manual = false) => {
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
+    if (manual) setRefreshing(true);
     const { data, error: loadError } = await supabase
       .from("rooms")
-      .select("id, host_id, title, description, cover_url, created_at")
+      .select("id, host_id, title, description, cover_url, created_at, like_count")
       .eq("is_live", true)
       .order("created_at", { ascending: false });
 
     if (loadError) {
       console.error("Room list failed:", loadError);
       setError(
-        loadError.code === "42P01" || loadError.code === "42501"
-          ? "Chưa có quyền truy cập danh sách phòng. Hãy chạy supabase/schemas/03_rooms.sql trong Supabase SQL Editor."
+        loadError.code === "42P01" || loadError.code === "42501" || loadError.code === "42703"
+          ? "Chưa cấu hình đầy đủ phòng live. Hãy chạy supabase/schemas/03_rooms.sql và 07_room_features.sql trong Supabase SQL Editor."
           : "Chưa tải được danh sách phòng. Hãy thử tải lại trang.",
       );
     } else {
       setRooms(data ?? []);
-      setError("");
+      const { data: likes, error: likesError } = data?.length
+        ? await supabase
+            .from("room_likes")
+            .select("room_id")
+            .eq("user_id", userId)
+            .in("room_id", data.map((room) => room.id))
+        : { data: [], error: null };
+      setLikedRoomIds(new Set((likes ?? []).map((like) => like.room_id)));
+      setError(
+        likesError
+          ? "Chưa bật chức năng tim phòng. Hãy chạy supabase/schemas/07_room_features.sql."
+          : "",
+      );
     }
     setLoading(false);
-  }, []);
+    setRefreshing(false);
+  }, [userId]);
+
+  async function handleLikeRoom(roomId: string) {
+    if (likedRoomIds.has(roomId) || likingRoomId) return;
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setError("Chưa kết nối Supabase. Hãy kiểm tra file .env.local.");
+      return;
+    }
+
+    setLikingRoomId(roomId);
+    setError("");
+    try {
+      const { error: likeError } = await supabase.from("room_likes").insert({
+        room_id: roomId,
+        user_id: userId,
+      });
+
+      if (likeError) {
+        if (likeError.code === "23505") {
+          setLikedRoomIds((current) => new Set(current).add(roomId));
+          await loadRooms(false);
+        } else {
+          setError(
+            likeError.code === "42P01" || likeError.code === "42501"
+              ? "Chưa bật chức năng tim phòng. Hãy chạy supabase/schemas/07_room_features.sql."
+              : "Chưa thể thả tim phòng. Hãy thử lại.",
+          );
+        }
+      } else {
+        setLikedRoomIds((current) => new Set(current).add(roomId));
+        setRooms((current) =>
+          current.map((room) =>
+            room.id === roomId ? { ...room, like_count: room.like_count + 1 } : room,
+          ),
+        );
+      }
+    } catch {
+      setError("Không kết nối được để tim phòng. Hãy thử lại.");
+    } finally {
+      setLikingRoomId("");
+    }
+  }
 
   useEffect(() => {
     let active = true;
     const refreshRooms = async () => {
       if (!active) return;
-      await loadRooms();
+      await loadRooms(false);
     };
 
     void refreshRooms();
@@ -102,11 +182,15 @@ export default function RoomLobby({ userId, displayName, avatar, onSignOut }: Ro
     }
 
     setCreating(true);
-    const { data: room, error: createError } = await supabase.from("rooms").insert({
-      host_id: userId,
-      title: cleanTitle,
-      description: cleanDescription,
-    }).select("id").single();
+    const { data: room, error: createError } = await supabase
+      .from("rooms")
+      .insert({
+        host_id: userId,
+        title: cleanTitle,
+        description: cleanDescription,
+      })
+      .select("id")
+      .single();
 
     if (createError || !room) {
       console.error("Room creation failed:", createError);
@@ -136,15 +220,16 @@ export default function RoomLobby({ userId, displayName, avatar, onSignOut }: Ro
         console.error("Room cover upload failed:", uploadError);
         setError("Phòng đã tạo nhưng tải ảnh nền chưa thành công.");
         setCreating(false);
-      } else {
-        const { data } = supabase.storage.from("room-covers").getPublicUrl(path);
-        const { error: updateError } = await supabase
-          .from("rooms")
-          .update({ cover_url: data.publicUrl })
-          .eq("id", room.id);
-        if (updateError) {
-          console.error("Room cover update failed:", updateError);
-        }
+        return;
+      }
+
+      const { data } = supabase.storage.from("room-covers").getPublicUrl(path);
+      const { error: updateError } = await supabase
+        .from("rooms")
+        .update({ cover_url: data.publicUrl })
+        .eq("id", room.id);
+      if (updateError) {
+        console.error("Room cover update failed:", updateError);
       }
     }
 
@@ -153,7 +238,8 @@ export default function RoomLobby({ userId, displayName, avatar, onSignOut }: Ro
     setCoverPreview("");
     setTitle("");
     setDescription("");
-    await loadRooms();
+    setShowCreateRoom(false);
+    await loadRooms(false);
   }
 
   async function handleEndRoom(roomId: string) {
@@ -171,82 +257,268 @@ export default function RoomLobby({ userId, displayName, avatar, onSignOut }: Ro
       setError("Không thể kết thúc phòng. Vui lòng tải lại trang và thử lại.");
       return;
     }
-    await loadRooms();
+    await loadRooms(false);
   }
 
   return (
-    <main className="lobby-page lobby-page-redesign">
-      <header className="lobby-header redesigned-header">
-        <Link className="lobby-brand redesigned-brand" href="/" aria-label="muahe2018 - Trang chủ">
-          <span className="lobby-brand-icon" aria-hidden="true">♫</span>
-          <span>muahe<span className="brand-accent">2018</span></span>
-        </Link>
+    <main className="studio-lobby-shell">
+      <header className="studio-topbar">
+        <div className="studio-topbar-inner">
+          <Link className="studio-brand-row" href="/" aria-label="muahe2018 - Trang chủ">
+            <span className="studio-brand-badge" aria-hidden="true">
+              <RadioIcon width={17} height={17} />
+            </span>
+            <span className="studio-brand-name">muahe2018</span>
+          </Link>
 
-        <label className="lobby-search">
-          <span aria-hidden="true">⌕</span>
-          <span className="sr-only">Tìm phòng live</span>
-          <input
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Tìm phòng, chủ đề…"
-            value={search}
-          />
-        </label>
+          <label className="studio-search">
+            <SearchIcon width={15} height={15} aria-hidden="true" />
+            <span className="sr-only">Tìm phòng live</span>
+            <input
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tìm phòng đang phát…"
+              value={search}
+            />
+          </label>
 
-        <div className="user-menu">
-          <button className="notification-button" type="button" aria-label="Thông báo">◷</button>
-          <span className="user-avatar" aria-hidden="true">{avatar}</span>
-          <div className="user-details">
-            <span className="user-name">{displayName}</span>
-            <button className="text-button" onClick={onSignOut} type="button">Đăng xuất</button>
+          <div className="studio-topbar-right">
+            <button
+              className="studio-open-btn"
+              onClick={() => setShowCreateRoom(true)}
+              type="button"
+            >
+              <PlusIcon width={15} height={15} />
+              <span>Mở phòng</span>
+            </button>
+
+            <div className="studio-user-chip">
+              {avatarUrl ? (
+                <Image
+                  className="studio-user-avatar"
+                  src={avatarUrl}
+                  alt={displayName}
+                  width={32}
+                  height={32}
+                  unoptimized
+                />
+              ) : (
+                <span className="studio-user-avatar is-emoji" aria-hidden="true">
+                  {avatar}
+                </span>
+              )}
+              <span className="studio-user-name">{displayName}</span>
+              <button
+                className="studio-signout-btn"
+                onClick={onSignOut}
+                type="button"
+                title="Đăng xuất"
+                aria-label="Đăng xuất"
+              >
+                <LogOutIcon width={15} height={15} />
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
-      <section className="lobby-content redesigned-content" aria-labelledby="lobby-title">
-        <div className="lobby-heading redesigned-heading">
+      <section className="studio-lobby-main" aria-labelledby="room-list-title">
+        <div className="studio-section-head">
           <div>
-            <p className="eyebrow">KHÁM PHÁ NGAY</p>
-            <h1 id="lobby-title">Không gian live <span>dành cho bạn</span></h1>
+            <h1 id="room-list-title">Đang phát trực tiếp</h1>
+            <p>Chọn một phòng để nghe hoặc mở phòng nói chuyện riêng.</p>
           </div>
-          <button className="open-room-button" onClick={() => setShowCreateRoom(true)} type="button">
-            <span aria-hidden="true">＋</span>
-            Tạo phòng live
-          </button>
+
+          <div className="studio-section-actions">
+            <span className="studio-live-counter">
+              <span className="spoon-live-dot" aria-hidden="true" />
+              {rooms.length} phòng
+            </span>
+            <button
+              className={`studio-icon-square${refreshing ? " is-spinning" : ""}`}
+              onClick={() => void loadRooms(true)}
+              type="button"
+              aria-label="Làm mới danh sách phòng"
+              title="Làm mới"
+            >
+              <RefreshIcon width={16} height={16} />
+            </button>
+          </div>
         </div>
 
-        {showCreateRoom && (
-          <section className="create-room-panel" aria-labelledby="create-room-title">
-            <div className="create-room-panel-heading">
-              <div>
-                <p className="eyebrow">PHÒNG MỚI</p>
-                <h2 id="create-room-title">Tạo một không gian live</h2>
-              </div>
-              <button className="panel-close" onClick={() => setShowCreateRoom(false)} type="button" aria-label="Đóng">×</button>
+        {error && (
+          <p className="studio-error-box studio-lobby-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        {loading ? (
+          <div className="studio-empty-state">
+            <span className="studio-pulse-dot" aria-hidden="true" />
+            <p>Đang tải danh sách phòng…</p>
+          </div>
+        ) : filteredRooms.length === 0 ? (
+          <div className="studio-empty-state">
+            <span className="studio-empty-icon" aria-hidden="true">
+              <HeadphonesIcon width={26} height={26} />
+            </span>
+            <strong>{search ? "Không thấy phòng nào khớp" : "Chưa có phòng nào đang phát"}</strong>
+            <p>
+              {search
+                ? "Thử tìm với từ khóa khác nhé."
+                : "Bấm Mở phòng để bắt đầu buổi trò chuyện đầu tiên."}
+            </p>
+            {!search && (
+              <button
+                className="studio-open-btn"
+                onClick={() => setShowCreateRoom(true)}
+                type="button"
+              >
+                <PlusIcon width={15} height={15} />
+                <span>Mở phòng ngay</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="studio-room-grid">
+            {filteredRooms.map((room, index) => {
+              const isHost = room.host_id === userId;
+              return (
+                <article className={`studio-room-card tone-${index % 4}`} key={room.id}>
+                  <Link className="studio-room-cover-link" href={`/room/${room.id}`}>
+                    <div
+                      className="studio-room-cover"
+                      style={
+                        room.cover_url
+                          ? { backgroundImage: `url("${room.cover_url}")` }
+                          : undefined
+                      }
+                    >
+                      {!room.cover_url && (
+                        <span className="studio-cover-mark" aria-hidden="true">
+                          <RadioIcon width={28} height={28} />
+                        </span>
+                      )}
+                      <div className="studio-cover-overlay" />
+                      <span className="studio-card-live">
+                        <span className="spoon-live-dot" aria-hidden="true" />
+                        LIVE
+                      </span>
+                      {isHost && <span className="studio-card-mine">Phòng của bạn</span>}
+                    </div>
+                  </Link>
+
+                  <div className="studio-room-body">
+                    <h3>{room.title}</h3>
+                    <p>{room.description || "Đang trò chuyện trực tiếp."}</p>
+
+                    <div className="studio-room-actions">
+                      {isHost ? (
+                        <>
+                          <Link className="studio-join-btn" href={`/room/${room.id}`}>
+                            Vào phòng
+                          </Link>
+                          <button
+                            className="studio-end-btn"
+                            onClick={() => void handleEndRoom(room.id)}
+                            type="button"
+                          >
+                            Kết thúc
+                          </button>
+                        </>
+                      ) : (
+                        <Link className="studio-join-btn is-full" href={`/room/${room.id}`}>
+                          <HeadphonesIcon width={14} height={14} />
+                          <span>Nghe ngay</span>
+                        </Link>
+                      )}
+                      <button
+                        aria-label={`Tim phòng, hiện có ${room.like_count} lượt tim`}
+                        aria-pressed={likedRoomIds.has(room.id)}
+                        className={`studio-like-btn${likedRoomIds.has(room.id) ? " is-liked" : ""}`}
+                        disabled={likedRoomIds.has(room.id) || Boolean(likingRoomId)}
+                        onClick={() => void handleLikeRoom(room.id)}
+                        title={likedRoomIds.has(room.id) ? "Bạn đã tim phòng này" : "Tim phòng"}
+                        type="button"
+                      >
+                        <HeartIcon filled={likedRoomIds.has(room.id)} width={15} height={15} />
+                        <span>{room.like_count}</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {showCreateRoom && (
+        <div
+          className="studio-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setShowCreateRoom(false);
+          }}
+        >
+          <section
+            className="studio-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-room-title"
+          >
+            <div className="studio-modal-head">
+              <h2 id="create-room-title">Mở phòng live mới</h2>
+              <button
+                className="studio-icon-square"
+                onClick={() => setShowCreateRoom(false)}
+                type="button"
+                aria-label="Đóng"
+              >
+                <CloseIcon width={16} height={16} />
+              </button>
             </div>
-            <form className="room-form redesigned-room-form" onSubmit={handleCreateRoom}>
-              <label className="field-label" htmlFor="room-title">Tên phòng</label>
-              <input
-                className="name-input"
-                id="room-title"
-                maxLength={60}
-                minLength={2}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Ví dụ: Tám chuyện cuối tuần"
-                required
-                value={title}
-              />
-              <label className="field-label description-label" htmlFor="room-description">Mô tả <span>(không bắt buộc)</span></label>
-              <textarea
-                className="description-input"
-                id="room-description"
-                maxLength={240}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Phòng này mình sẽ nói về…"
-                rows={3}
-                value={description}
-              />
-              <label className="cover-upload-label" htmlFor="room-cover">
-                <span>{coverPreview ? "Đổi ảnh nền phòng" : "Tải ảnh nền phòng"}</span>
+
+            <form className="studio-form" onSubmit={handleCreateRoom}>
+              <label className="studio-field">
+                <span>Tên phòng</span>
+                <input
+                  id="room-title"
+                  maxLength={60}
+                  minLength={2}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Ví dụ: Tám chuyện khuya"
+                  required
+                  value={title}
+                />
+              </label>
+
+              <label className="studio-field">
+                <span>Mô tả ngắn (không bắt buộc)</span>
+                <textarea
+                  id="room-description"
+                  maxLength={240}
+                  onChange={(event) => setDescription(event.target.value)}
+                  placeholder="Hôm nay nói chuyện gì…"
+                  rows={3}
+                  value={description}
+                />
+              </label>
+
+              <label className="studio-cover-picker" htmlFor="room-cover">
+                {coverPreview ? (
+                  <Image
+                    className="studio-cover-preview"
+                    src={coverPreview}
+                    alt="Xem trước ảnh nền"
+                    width={420}
+                    height={150}
+                    unoptimized
+                  />
+                ) : (
+                  <div className="studio-cover-placeholder">
+                    <ImageIcon width={18} height={18} />
+                    <span>Chọn ảnh nền phòng (JPG, PNG, WebP · tối đa 5MB)</span>
+                  </div>
+                )}
                 <input
                   accept="image/jpeg,image/png,image/webp"
                   id="room-cover"
@@ -258,80 +530,42 @@ export default function RoomLobby({ userId, displayName, avatar, onSignOut }: Ro
                   type="file"
                 />
               </label>
-              {coverPreview && <Image className="cover-preview" src={coverPreview} alt="Xem trước nền phòng" width={360} height={130} unoptimized />}
-              <button className="primary-button create-room-button" disabled={creating} type="submit">
-                {creating ? "Đang tạo phòng…" : "Bắt đầu phòng live"}
+
+              <button className="studio-primary-btn" disabled={creating} type="submit">
+                {creating ? "Đang tạo phòng…" : "Bắt đầu phát live"}
               </button>
             </form>
           </section>
-        )}
+        </div>
+      )}
 
-        <section className="room-list-section redesigned-room-list" aria-labelledby="room-list-title">
-          <div className="room-list-heading redesigned-list-heading">
-            <div>
-              <h2 id="room-list-title">Đang live</h2>
-              <p className="card-subtitle">Tìm những cuộc trò chuyện đang diễn ra ngay lúc này.</p>
-            </div>
-            <div className="list-actions">
-              <span className="live-count"><span aria-hidden="true" className="live-dot" />{rooms.length} phòng</span>
-              <button className="refresh-button" onClick={() => void loadRooms()} type="button" aria-label="Làm mới danh sách phòng">↻</button>
-            </div>
-          </div>
+      <nav className="studio-mobile-nav" aria-label="Điều hướng">
+        <button
+          className="studio-mobile-tab is-active"
+          onClick={() => {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            void loadRooms(true);
+          }}
+          type="button"
+        >
+          <HomeIcon width={19} height={19} />
+          <span>Sảnh</span>
+        </button>
 
-          {loading ? (
-            <div className="room-empty"><span className="muted">Đang tìm phòng live…</span></div>
-          ) : filteredRooms.length === 0 ? (
-            <div className="room-empty">
-              <span className="empty-music" aria-hidden="true">♫</span>
-              <strong>{search ? "Không tìm thấy phòng phù hợp" : "Chưa có phòng nào"}</strong>
-              <span className="muted">{search ? "Thử từ khóa ngắn hơn nhé." : "Hãy tạo phòng đầu tiên để mọi người ghé nghe."}</span>
-            </div>
-          ) : (
-            <div className="room-list redesigned-room-grid">
-              {filteredRooms.map((room, index) => {
-                const isHost = room.host_id === userId;
-                return (
-                  <article className={`featured-room-card room-theme-${index % 4}`} key={room.id}>
-                    <div
-                      className="featured-room-art"
-                      style={room.cover_url ? { backgroundImage: `linear-gradient(180deg, rgb(35 28 22 / 8%), rgb(35 28 22 / 30%)), url("${room.cover_url}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
-                      aria-hidden="true"
-                    >
-                      <span className="art-ring art-ring-one" />
-                      <span className="art-ring art-ring-two" />
-                      <div className="featured-avatar">{index % 2 === 0 ? avatar : "♫"}</div>
-                      <span className="room-live-badge featured-live"><span aria-hidden="true" className="live-dot" />LIVE</span>
-                    </div>
-                    <div className="featured-room-content">
-                      {isHost && <span className="host-badge">Phòng của bạn</span>}
-                      <h3>{room.title}</h3>
-                      <p className="room-description">{room.description || "Cuộc trò chuyện đang diễn ra."}</p>
-                      <div className="room-card-footer redesigned-room-footer">
-                        <span className="listener-count">♧ 0 người nghe</span>
-                        {isHost ? (
-                          <div className="host-room-actions">
-                            <Link className="join-room-button" href={`/room/${room.id}`}>Phát live</Link>
-                            <button className="end-room-button" onClick={() => void handleEndRoom(room.id)} type="button">Kết thúc</button>
-                          </div>
-                        ) : (
-                          <Link className="join-room-button" href={`/room/${room.id}`}>Vào nghe</Link>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-        {error && <p className="error-message lobby-error" role="alert">{error}</p>}
+        <button
+          className="studio-mobile-fab"
+          onClick={() => setShowCreateRoom(true)}
+          type="button"
+          aria-label="Mở phòng live"
+        >
+          <PlusIcon width={22} height={22} />
+        </button>
 
-        <nav className="mobile-bottom-nav" aria-label="Điều hướng chính">
-          <button className="mobile-nav-item is-active" type="button" aria-label="Trang chủ"><span aria-hidden="true">⌂</span><small>Trang chủ</small></button>
-          <button className="mobile-nav-create" onClick={() => setShowCreateRoom(true)} type="button" aria-label="Tạo phòng live"><span aria-hidden="true">＋</span></button>
-          <button className="mobile-nav-item" type="button" aria-label="Tài khoản"><span aria-hidden="true">●</span><small>Tài khoản</small></button>
-        </nav>
-      </section>
+        <button className="studio-mobile-tab" onClick={onSignOut} type="button">
+          <LogOutIcon width={19} height={19} />
+          <span>Thoát</span>
+        </button>
+      </nav>
     </main>
   );
 }

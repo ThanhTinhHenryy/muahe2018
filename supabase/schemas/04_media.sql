@@ -8,7 +8,8 @@ alter table public.rooms
   add column if not exists cover_url text;
 
 grant select, insert, update on public.profiles to authenticated;
-grant select, insert, update on public.rooms to authenticated;
+grant select, insert on public.rooms to authenticated;
+grant update (is_live, cover_url) on public.rooms to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values

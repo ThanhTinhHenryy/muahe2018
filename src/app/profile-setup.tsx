@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import type { User } from "@supabase/supabase-js";
 import { getSupabaseClient } from "@/lib/supabase/client";
+import { ImageIcon, RadioIcon } from "@/components/icons";
 import RoomLobby from "./room-lobby";
 
 const AVATARS = ["🎧", "🌻", "🐱", "🐼", "🦊", "🐸", "🐰", "🐻", "🐳", "🌈"];
@@ -20,14 +21,18 @@ export default function ProfileSetup() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "register">("register");
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [avatar, setAvatar] = useState(AVATARS[0]);
   const [avatarUrl, setAvatarUrl] = useState("");
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [loading, setLoading] = useState(Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY));
+  const [loading, setLoading] = useState(
+    Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  const configured = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  );
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -97,9 +102,10 @@ export default function ProfileSetup() {
 
     setSaving(true);
     try {
-      const authResult = authMode === "register"
-        ? await supabase.auth.signUp({ email: cleanEmail, password })
-        : await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+      const authResult =
+        authMode === "register"
+          ? await supabase.auth.signUp({ email: cleanEmail, password })
+          : await supabase.auth.signInWithPassword({ email: cleanEmail, password });
 
       if (authResult.error) throw authResult.error;
       if (authMode === "register" && !authResult.data.session) {
@@ -111,7 +117,11 @@ export default function ProfileSetup() {
       const uploadedAvatarUrl = await uploadAvatar(currentUser.id);
       if (uploadedAvatarUrl) setAvatarUrl(uploadedAvatarUrl);
 
-      const profile: Profile = { display_name: name, avatar, avatar_url: uploadedAvatarUrl || avatarUrl || null };
+      const profile: Profile = {
+        display_name: name,
+        avatar,
+        avatar_url: uploadedAvatarUrl || avatarUrl || null,
+      };
       if (authMode === "register") {
         const { error: saveError } = await supabase.from("profiles").upsert({
           id: currentUser.id,
@@ -134,16 +144,16 @@ export default function ProfileSetup() {
           .maybeSingle();
         if (profileError) throw profileError;
         if (!profileData) {
+          const fallbackName = name.length >= 2 ? name : cleanEmail.split("@")[0].slice(0, 30) || "Người nghe";
           const { error: createProfileError } = await supabase.from("profiles").upsert({
             id: currentUser.id,
-            display_name: name,
+            display_name: fallbackName,
             avatar,
             avatar_url: uploadedAvatarUrl || avatarUrl || null,
             updated_at: new Date().toISOString(),
           });
           if (createProfileError) throw createProfileError;
-          setDisplayName(name);
-          setAvatar(avatar);
+          setDisplayName(fallbackName);
         } else {
           setDisplayName(profileData.display_name);
           setAvatar(profileData.avatar);
@@ -217,7 +227,7 @@ export default function ProfileSetup() {
     }
   }
 
-  async function handleAvatarFile(file: File | undefined) {
+  function handleAvatarFile(file: File | undefined) {
     if (!file) return;
     if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) {
       setError("Chọn ảnh JPG, PNG hoặc WebP dưới 5MB.");
@@ -252,17 +262,27 @@ export default function ProfileSetup() {
     setHasProfile(false);
     setDisplayName("");
     setAvatar(AVATARS[0]);
+    setAvatarUrl("");
+    setAvatarFile(null);
     setError("");
   }
 
   if (loading) {
-    return <main className="screen-center"><p className="muted">Đang kiểm tra phiên đăng nhập…</p></main>;
+    return (
+      <main className="studio-auth-shell">
+        <div className="studio-loading">
+          <span className="studio-pulse-dot" aria-hidden="true" />
+          <p>Đang tải…</p>
+        </div>
+      </main>
+    );
   }
 
   if (user && hasProfile) {
     return (
       <RoomLobby
         avatar={avatar}
+        avatarUrl={avatarUrl || null}
         displayName={displayName}
         onSignOut={handleSignOut}
         userId={user.id}
@@ -271,86 +291,131 @@ export default function ProfileSetup() {
   }
 
   return (
-    <main className="screen-center">
-      <section className="profile-card" aria-labelledby="page-title">
-        <div className="brand-mark" aria-hidden="true">♪</div>
-        <p className="eyebrow">PHÒNG LIVE AUDIO CỦA BẠN</p>
-        <h1 id="page-title">Chào mừng đến <span>muahe2018</span></h1>
-        <p className="intro">Chọn một cái tên và avatar để mọi người nhận ra bạn khi vào phòng.</p>
+    <main className="studio-auth-shell">
+      <section className="studio-auth-card" aria-labelledby="page-title">
+        <header className="studio-auth-head">
+          <div className="studio-brand-row">
+            <span className="studio-brand-badge" aria-hidden="true">
+              <RadioIcon width={18} height={18} />
+            </span>
+            <span className="studio-brand-name">muahe2018</span>
+          </div>
+          <h1 id="page-title">
+            {authMode === "login" ? "Đăng nhập" : "Tạo tài khoản"}
+          </h1>
+          <p className="studio-auth-sub">
+            {authMode === "login"
+              ? "Vào sảnh để nghe và trò chuyện cùng mọi người."
+              : "Chọn tên hiển thị và ảnh đại diện của bạn."}
+          </p>
+        </header>
 
-        <div className="auth-tabs" role="tablist" aria-label="Chọn chế độ tài khoản">
-          <button className={authMode === "login" ? "is-active" : ""} onClick={() => setAuthMode("login")} type="button" role="tab" aria-selected={authMode === "login"}>Đăng nhập</button>
-          <button className={authMode === "register" ? "is-active" : ""} onClick={() => setAuthMode("register")} type="button" role="tab" aria-selected={authMode === "register"}>Đăng ký</button>
+        <div className="studio-tabs" role="tablist" aria-label="Chế độ tài khoản">
+          <button
+            className={authMode === "login" ? "is-active" : ""}
+            onClick={() => {
+              setAuthMode("login");
+              setError("");
+            }}
+            type="button"
+            role="tab"
+            aria-selected={authMode === "login"}
+          >
+            Đăng nhập
+          </button>
+          <button
+            className={authMode === "register" ? "is-active" : ""}
+            onClick={() => {
+              setAuthMode("register");
+              setError("");
+            }}
+            type="button"
+            role="tab"
+            aria-selected={authMode === "register"}
+          >
+            Đăng ký
+          </button>
         </div>
 
-        <form className="profile-form auth-profile-form" onSubmit={handleSubmit}>
-            {authMode === "register" && (
-              <>
-                <label className="field-label" htmlFor="display-name">Tên hiển thị</label>
-            <input
-              autoComplete="nickname"
-              className="name-input"
-              id="display-name"
-              maxLength={30}
-              minLength={2}
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder="Ví dụ: Mùa Hè"
-              required
-              value={displayName}
-            />
+        <form className="studio-form" onSubmit={handleSubmit}>
+          {authMode === "register" && (
+            <>
+              <div className="studio-avatar-row">
+                <div className="studio-avatar-preview">
+                  {avatarUrl ? (
+                    <Image
+                      src={avatarUrl}
+                      alt="Ảnh đại diện"
+                      width={56}
+                      height={56}
+                      unoptimized
+                    />
+                  ) : (
+                    <span aria-hidden="true">{avatar}</span>
+                  )}
+                </div>
+                <label className="studio-upload-chip" htmlFor="avatar-upload">
+                  <ImageIcon width={15} height={15} />
+                  <span>{avatarUrl ? "Đổi ảnh" : "Tải ảnh lên"}</span>
+                  <input
+                    accept="image/jpeg,image/png,image/webp"
+                    id="avatar-upload"
+                    onChange={(event) => handleAvatarFile(event.target.files?.[0])}
+                    type="file"
+                  />
+                </label>
+              </div>
 
-            <fieldset className="avatar-picker">
-              <legend className="field-label">Chọn avatar</legend>
-              <div className="avatar-grid">
+              <div className="studio-emoji-strip" role="group" aria-label="Chọn biểu tượng">
                 {AVATARS.map((option) => (
                   <button
                     aria-label={`Chọn avatar ${option}`}
-                    aria-pressed={avatar === option}
-                    className={`avatar-option${avatar === option ? " is-selected" : ""}`}
+                    aria-pressed={avatar === option && !avatarUrl}
+                    className={`studio-emoji-chip${avatar === option ? " is-selected" : ""}`}
                     key={option}
-                    onClick={() => setAvatar(option)}
+                    onClick={() => {
+                      setAvatar(option);
+                      setAvatarFile(null);
+                      setAvatarUrl("");
+                    }}
                     type="button"
                   >
                     {option}
                   </button>
                 ))}
               </div>
-              </fieldset>
 
-              <label className="avatar-upload-label" htmlFor="avatar-upload">
-                <span>Tải ảnh đại diện</span>
+              <label className="studio-field">
+                <span>Tên hiển thị</span>
                 <input
-                  accept="image/jpeg,image/png,image/webp"
-                  id="avatar-upload"
-                  onChange={(event) => void handleAvatarFile(event.target.files?.[0])}
-                  type="file"
+                  autoComplete="nickname"
+                  maxLength={30}
+                  minLength={2}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                  placeholder="Ví dụ: Mùa Hè"
+                  required
+                  value={displayName}
                 />
               </label>
-              {avatarUrl && <Image className="uploaded-avatar-preview" src={avatarUrl} alt="Ảnh đại diện đã tải lên" width={70} height={70} unoptimized />}
-              </>
-            )}
+            </>
+          )}
 
-            {authMode === "login" && (
-              <p className="auth-login-note">Nhập email và mật khẩu đã đăng ký để vào sảnh live.</p>
-            )}
-
-            <label className="field-label" htmlFor="auth-email">Email</label>
+          <label className="studio-field">
+            <span>Email</span>
             <input
               autoComplete="email"
-              className="name-input auth-input"
-              id="auth-email"
               onChange={(event) => setEmail(event.target.value)}
               placeholder="ten@example.com"
               required
               type="email"
               value={email}
             />
+          </label>
 
-            <label className="field-label auth-password-label" htmlFor="auth-password">Mật khẩu</label>
+          <label className="studio-field">
+            <span>Mật khẩu</span>
             <input
               autoComplete={authMode === "register" ? "new-password" : "current-password"}
-              className="name-input auth-input"
-              id="auth-password"
               minLength={6}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="Ít nhất 6 ký tự"
@@ -358,20 +423,32 @@ export default function ProfileSetup() {
               type="password"
               value={password}
             />
+          </label>
 
-            <button className="primary-button" disabled={saving} type="submit">
-              {saving ? "Đang xử lý…" : authMode === "register" ? "Tạo tài khoản" : "Đăng nhập"}
-              <span aria-hidden="true">→</span>
-            </button>
+          <button className="studio-primary-btn" disabled={saving} type="submit">
+            {saving ? "Đang xử lý…" : authMode === "register" ? "Tạo tài khoản" : "Vào sảnh"}
+          </button>
 
-            {authMode === "register" && (
-              <button className="anonymous-button" disabled={saving} onClick={handleAnonymous} type="button">Chơi thử không tài khoản</button>
-            )}
+          <button
+            className="studio-ghost-btn"
+            disabled={saving}
+            onClick={handleAnonymous}
+            type="button"
+          >
+            Vào nhanh không cần tài khoản
+          </button>
         </form>
 
-        {!configured && <p className="setup-note">Đang chờ cấu hình Supabase. Bạn vẫn có thể xem giao diện; đăng nhập sẽ hoạt động sau khi thêm biến môi trường.</p>}
-        {error && <p className="error-message" role="alert">{error}</p>}
-        <p className="privacy-note">Tài khoản bảo lưu · Demo miễn phí</p>
+        {!configured && (
+          <p className="studio-banner-note">
+            Thiếu cấu hình Supabase trong .env.local. Điền biến môi trường để kích hoạt đăng nhập.
+          </p>
+        )}
+        {error && (
+          <p className="studio-error-box" role="alert">
+            {error}
+          </p>
+        )}
       </section>
     </main>
   );

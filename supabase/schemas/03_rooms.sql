@@ -16,7 +16,9 @@ create index if not exists rooms_live_created_at_idx
   where is_live = true;
 
 alter table public.rooms enable row level security;
-grant select, insert, update on public.rooms to authenticated;
+grant select, insert on public.rooms to authenticated;
+grant update (is_live) on public.rooms to authenticated;
+grant select, insert, update, delete on public.rooms to service_role;
 
 drop policy if exists "Authenticated users can read live rooms" on public.rooms;
 create policy "Authenticated users can read live rooms"

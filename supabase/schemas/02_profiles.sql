@@ -10,12 +10,14 @@ create table if not exists public.profiles (
 
 alter table public.profiles enable row level security;
 grant select, insert, update on public.profiles to authenticated;
+grant select, update, delete on public.profiles to service_role;
 
 drop policy if exists "Users can read their own profile" on public.profiles;
-create policy "Users can read their own profile"
+drop policy if exists "Authenticated users can read profiles" on public.profiles;
+create policy "Authenticated users can read profiles"
   on public.profiles for select
   to authenticated
-  using ((select auth.uid()) = id);
+  using (true);
 
 drop policy if exists "Users can create their own profile" on public.profiles;
 create policy "Users can create their own profile"
