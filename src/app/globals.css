@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #0a0a0d;
-  --surface: #131318;
-  --surface-2: #1a1a21;
-  --border: rgb(255 255 255 / 9%);
-  --border-strong: rgb(255 255 255 / 16%);
-  --text: #f4f4f6;
-  --text-soft: #a0a0ab;
-  --text-muted: #6c6c77;
-  --accent: #ff5c28;
-  --accent-hover: #ff6e40;
+  color-scheme: light;
+  --bg: #f3f8fc;
+  --surface: #ffffff;
+  --surface-2: #eaf3f9;
+  --border: rgb(36 94 128 / 12%);
+  --border-strong: rgb(36 94 128 / 22%);
+  --text: #163247;
+  --text-soft: #587184;
+  --text-muted: #8297a7;
+  --accent: #48a8d2;
+  --accent-hover: #318fbd;
 }
 
 @theme inline {
@@ -4251,4 +4252,489 @@ button {
 
 .profile-comment-composer button:disabled {
   opacity: 0.45;
+}
+
+/* ---------- Shared ocean-blue theme ---------- */
+
+html,
+body {
+  background: var(--bg);
+}
+
+::selection {
+  background: rgb(72 168 210 / 24%);
+  color: var(--text);
+}
+
+:where(a, button, input, textarea, select):focus-visible {
+  outline: 3px solid rgb(72 168 210 / 42%);
+  outline-offset: 2px;
+}
+
+.studio-auth-shell {
+  background:
+    radial-gradient(680px 360px at 50% 0%, rgb(72 168 210 / 14%), transparent 72%),
+    var(--bg);
+}
+
+.studio-auth-card {
+  border-color: var(--border);
+  box-shadow: 0 24px 64px rgb(34 79 105 / 12%);
+}
+
+.studio-brand-badge {
+  box-shadow: 0 8px 18px rgb(49 143 189 / 20%);
+}
+
+.studio-emoji-chip.is-selected {
+  background: rgb(72 168 210 / 12%);
+}
+
+.studio-field input:focus,
+.studio-field textarea:focus {
+  box-shadow: 0 0 0 3px rgb(72 168 210 / 18%);
+}
+
+.studio-ghost-btn:hover:not(:disabled) {
+  background: rgb(72 168 210 / 6%);
+}
+
+.studio-topbar {
+  background: rgb(248 252 255 / 90%);
+  box-shadow: 0 6px 24px rgb(30 75 102 / 4%);
+}
+
+.studio-search:focus-within {
+  border-color: rgb(72 168 210 / 55%);
+  background: var(--surface);
+}
+
+.studio-user-search-results {
+  border-color: var(--border);
+  background: rgb(255 255 255 / 98%);
+  color: var(--text);
+}
+
+.studio-user-search-title,
+.studio-user-search-results p {
+  color: var(--text-muted);
+}
+
+.studio-user-search-row {
+  color: var(--text);
+}
+
+.studio-user-search-row:hover {
+  background: var(--surface-2);
+}
+
+.studio-user-search-row img,
+.studio-user-search-row > span:first-child {
+  background: var(--surface-2);
+}
+
+.studio-user-search-row small {
+  color: var(--text-muted);
+}
+
+.studio-signout-btn:hover {
+  background: var(--surface-2);
+}
+
+.studio-room-card,
+.admin-stat-card,
+.admin-row-card {
+  box-shadow: 0 8px 24px rgb(34 79 105 / 4%);
+}
+
+.studio-room-card:hover,
+.admin-row-card:hover {
+  border-color: rgb(72 168 210 / 42%);
+  box-shadow: 0 14px 32px rgb(34 79 105 / 9%);
+}
+
+.studio-room-cover {
+  background-color: #e5f1f7;
+}
+
+.studio-room-card.tone-0 .studio-room-cover {
+  background-image: radial-gradient(circle at 30% 25%, #cceaf6 0%, #8fc9df 78%);
+}
+
+.studio-room-card.tone-1 .studio-room-cover {
+  background-image: radial-gradient(circle at 75% 25%, #c5e8e4 0%, #79bfc4 78%);
+}
+
+.studio-room-card.tone-2 .studio-room-cover {
+  background-image: radial-gradient(circle at 50% 20%, #d2e7fa 0%, #91b8dc 78%);
+}
+
+.studio-room-card.tone-3 .studio-room-cover {
+  background-image: radial-gradient(circle at 25% 75%, #d9e3f7 0%, #9db1dc 78%);
+}
+
+.studio-cover-mark {
+  color: rgb(255 255 255 / 54%);
+}
+
+.studio-cover-overlay {
+  background: linear-gradient(
+    180deg,
+    rgb(20 56 76 / 8%) 0%,
+    transparent 45%,
+    rgb(20 56 76 / 30%) 100%
+  );
+}
+
+.studio-card-mine {
+  border-color: rgb(255 255 255 / 48%);
+  background: rgb(18 55 76 / 72%);
+  color: #fff;
+}
+
+.studio-like-btn:hover:not(:disabled),
+.studio-like-btn.is-liked {
+  border-color: rgb(226 83 105 / 30%);
+  background: rgb(226 83 105 / 8%);
+}
+
+.studio-modal {
+  border-color: var(--border-strong);
+  box-shadow: 0 28px 80px rgb(26 63 86 / 20%);
+}
+
+.studio-mobile-nav {
+  border-color: var(--border);
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 14px 40px rgb(30 75 102 / 14%);
+}
+
+.studio-mobile-tab.is-active {
+  color: var(--accent-hover);
+}
+
+.admin-role-tag {
+  border-color: rgb(72 168 210 / 30%);
+  background: rgb(72 168 210 / 10%);
+  color: #287ca5;
+}
+
+.admin-status-badge.is-live {
+  background: rgb(72 168 210 / 12%);
+  color: #287ca5;
+}
+
+.admin-status-badge.is-ended {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.admin-icon-btn.is-ok {
+  border-color: rgb(52 160 126 / 28%);
+  background: rgb(52 160 126 / 10%);
+  color: #258565;
+}
+
+.profile-page-shell {
+  background:
+    radial-gradient(circle at 18% 0%, rgb(72 168 210 / 12%), transparent 32%),
+    var(--bg);
+}
+
+.profile-card {
+  box-shadow: 0 24px 72px rgb(34 79 105 / 10%);
+}
+
+.profile-cover-empty {
+  background: linear-gradient(135deg, rgb(72 168 210 / 30%), rgb(124 197 221 / 14%), rgb(255 255 255 / 70%));
+}
+
+.profile-social-shell {
+  background:
+    radial-gradient(circle at 15% 5%, rgb(103 190 222 / 16%), transparent 30%),
+    linear-gradient(180deg, #f8fcff 0, #f1f7fb 320px, var(--bg) 720px);
+  color: var(--text);
+}
+
+.profile-social-head {
+  border-color: var(--border);
+  background: rgb(248 252 255 / 82%);
+}
+
+.profile-social-logo {
+  color: var(--text);
+}
+
+.profile-social-cover {
+  background: linear-gradient(135deg, #d2eaf5, #e9f4f9);
+  box-shadow: 0 16px 42px rgb(46 101 130 / 10%);
+}
+
+.profile-social-avatar {
+  border-color: var(--surface);
+  background: var(--surface-2);
+  box-shadow: 0 10px 30px rgb(44 86 110 / 14%);
+}
+
+.profile-social-name span {
+  color: var(--accent-hover);
+}
+
+.profile-social-bio {
+  color: var(--text);
+}
+
+.profile-social-id,
+.profile-social-feed-head span,
+.profile-social-post-head time {
+  color: var(--text-muted);
+}
+
+.profile-social-stats button {
+  border-color: var(--border);
+  background: rgb(255 255 255 / 88%);
+  box-shadow: 0 8px 22px rgb(46 101 130 / 5%);
+  color: var(--text-soft);
+}
+
+.profile-social-stats button strong {
+  color: var(--text);
+}
+
+.profile-social-actions button {
+  box-shadow: 0 8px 20px rgb(46 101 130 / 10%);
+}
+
+.profile-social-actions button:first-child,
+.profile-social-actions button:last-child {
+  background: var(--accent);
+  color: #fff;
+}
+
+.profile-social-actions button:hover:not(:disabled),
+.profile-post-submit:hover:not(:disabled),
+.profile-comment-composer button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.profile-social-actions button.is-following {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.profile-social-feed-head,
+.profile-social-post {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: 0 12px 34px rgb(46 101 130 / 5%);
+}
+
+.profile-social-post-actions {
+  border-color: var(--border);
+}
+
+.profile-social-post-actions button {
+  background: var(--surface-2);
+  color: var(--text-soft);
+}
+
+.profile-social-nav {
+  border-color: var(--border);
+  background: rgb(255 255 255 / 94%);
+}
+
+.profile-social-nav .studio-mobile-tab.is-active {
+  color: var(--accent-hover);
+}
+
+.profile-edit-modal,
+.profile-post-modal {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 28px 90px rgb(35 77 101 / 20%);
+}
+
+.profile-edit-modal .studio-modal-head button,
+.profile-post-modal .studio-modal-head button {
+  color: var(--text);
+}
+
+.profile-edit-cover-picker {
+  background: linear-gradient(135deg, #d9edf6, #f2f8fb);
+}
+
+.profile-edit-avatar-preview {
+  border-color: var(--surface);
+  background: var(--surface-2);
+}
+
+.profile-edit-avatar-actions > label,
+.profile-avatar-emojis button {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.profile-avatar-emojis button.is-selected {
+  border-color: var(--accent);
+  background: rgb(72 168 210 / 12%);
+  box-shadow: 0 0 0 2px rgb(72 168 210 / 12%);
+}
+
+.profile-edit-fields > label {
+  color: var(--text-soft);
+}
+
+.profile-edit-fields input,
+.profile-edit-fields textarea,
+.profile-username-field,
+.profile-post-modal textarea {
+  border-color: var(--border-strong);
+  background: #f8fbfd;
+  color: var(--text);
+}
+
+.profile-username-field b {
+  color: var(--text-muted);
+}
+
+.profile-edit-fields small,
+.profile-follow-empty,
+.profile-follow-copy small,
+.profile-follow-arrow,
+.profile-comment-empty,
+.profile-comment-row time {
+  color: var(--text-muted);
+}
+
+.profile-follow-sheet,
+.profile-comment-sheet {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: 0 -20px 70px rgb(32 74 98 / 16%);
+}
+
+.profile-follow-sheet-head,
+.profile-comment-head,
+.profile-comment-composer {
+  border-color: var(--border);
+}
+
+.profile-follow-sheet-head button,
+.profile-comment-head button {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.profile-follow-row {
+  color: var(--text);
+}
+
+.profile-follow-row:hover {
+  background: var(--surface-2);
+}
+
+.profile-follow-row img,
+.profile-follow-avatar-emoji,
+.profile-comment-row img,
+.profile-comment-avatar {
+  background: var(--surface-2);
+}
+
+.profile-comment-row p span {
+  color: var(--text);
+}
+
+.profile-comment-composer {
+  background: var(--surface);
+}
+
+.profile-comment-composer input {
+  border-color: var(--border-strong);
+  background: #f8fbfd;
+  color: var(--text);
+}
+
+.profile-post-submit,
+.profile-comment-composer button {
+  background: var(--accent);
+}
+
+.spoon-status-dot {
+  box-shadow: 0 0 0 6px rgb(72 168 210 / 22%);
+}
+
+.spoon-status-back,
+.spoon-profile-preview-username {
+  color: #83c9e6;
+}
+
+.spoon-stage-fallback {
+  background: radial-gradient(circle at 50% 42%, #142d3b 0%, #101014 62%, #070709 100%);
+}
+
+.spoon-stage-glow {
+  background: radial-gradient(circle, rgb(72 168 210 / 26%) 0%, transparent 70%);
+}
+
+.spoon-guest-card.is-speaking {
+  border-color: #58b4da;
+}
+
+@keyframes spoon-speaking-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgb(88 180 218 / 30%);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(88 180 218 / 14%);
+  }
+}
+
+.spoon-start-audio-btn {
+  border-color: rgb(72 168 210 / 58%) !important;
+  background: rgb(49 143 189 / 94%) !important;
+}
+
+.spoon-dj-badge {
+  background: linear-gradient(135deg, #65c2e5, #318fbd);
+}
+
+.spoon-chat-name.is-mine {
+  color: #a8def1;
+}
+
+.spoon-gift-options button:hover {
+  border-color: #58b4da;
+  background: rgb(72 168 210 / 14%);
+}
+
+.spoon-mic-toggle[data-lk-enabled="true"] {
+  box-shadow: 0 6px 18px rgb(49 143 189 / 42%);
+}
+
+.spoon-chat-input-pill:focus-within {
+  border-color: rgb(88 180 218 / 70%);
+}
+
+.spoon-mini-room-art {
+  background: linear-gradient(135deg, #58b4da, #276f95);
+}
+
+.spoon-mini-resume,
+.spoon-profile-preview-actions button,
+.spoon-profile-preview-actions .spoon-profile-preview-link {
+  background: #318fbd;
+}
+
+.spoon-profile-preview-cover {
+  background: linear-gradient(135deg, rgb(72 168 210 / 48%), rgb(145 210 232 / 18%), rgb(255 255 255 / 5%));
+}
+
+.spoon-profile-preview-cover.is-empty {
+  background:
+    radial-gradient(circle at 20% 20%, rgb(93 184 218 / 38%), transparent 30%),
+    linear-gradient(135deg, #244c60, #24242a);
 }

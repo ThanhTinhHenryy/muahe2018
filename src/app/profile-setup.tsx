@@ -11,9 +11,22 @@ const AVATARS = ["🎧", "🌻", "🐱", "🐼", "🦊", "🐸", "🐰", "🐻",
 
 type Profile = {
   display_name: string;
+  username: string;
   avatar: string;
   avatar_url?: string | null;
 };
+
+function createUsername(displayName: string, userId: string) {
+  const base =
+    displayName
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "")
+      .slice(0, 19) || "user";
+  const idSuffix = userId.replace(/-/g, "").slice(0, 12).toLowerCase();
+  return `${base}_${idSuffix}`;
+}
 
 export default function ProfileSetup() {
   const [user, setUser] = useState<User | null>(null);
@@ -119,6 +132,7 @@ export default function ProfileSetup() {
 
       const profile: Profile = {
         display_name: name,
+        username: createUsername(name, currentUser.id),
         avatar,
         avatar_url: uploadedAvatarUrl || avatarUrl || null,
       };
@@ -148,6 +162,7 @@ export default function ProfileSetup() {
           const { error: createProfileError } = await supabase.from("profiles").upsert({
             id: currentUser.id,
             display_name: fallbackName,
+            username: createUsername(fallbackName, currentUser.id),
             avatar,
             avatar_url: uploadedAvatarUrl || avatarUrl || null,
             updated_at: new Date().toISOString(),
@@ -204,6 +219,7 @@ export default function ProfileSetup() {
       const { error: saveError } = await supabase.from("profiles").upsert({
         id: currentUser.id,
         display_name: name,
+        username: createUsername(name, currentUser.id),
         avatar,
         avatar_url: uploadedAvatarUrl || avatarUrl || null,
         updated_at: new Date().toISOString(),

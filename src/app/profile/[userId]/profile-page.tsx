@@ -500,7 +500,6 @@ export default function ProfilePage({ userId }: { userId: string }) {
           next.delete(post.id);
           return next;
         });
-        setPosts((current) => current.map((item) => item.id === post.id ? { ...item, like_count: Math.max(0, item.like_count - 1) } : item));
       }
     } else {
       const { error } = await supabase
@@ -508,7 +507,6 @@ export default function ProfilePage({ userId }: { userId: string }) {
         .insert({ post_id: post.id, user_id: currentUserId });
       if (!error) {
         setLikedPostIds((current) => new Set(current).add(post.id));
-        setPosts((current) => current.map((item) => item.id === post.id ? { ...item, like_count: item.like_count + 1 } : item));
       }
     }
   }
@@ -561,18 +559,6 @@ export default function ProfilePage({ userId }: { userId: string }) {
         },
       ]);
       setCommentDraft("");
-      setPosts((current) =>
-        current.map((post) =>
-          post.id === commentPost.id
-            ? { ...post, comment_count: post.comment_count + 1 }
-            : post,
-        ),
-      );
-      setCommentPost((current) =>
-        current
-          ? { ...current, comment_count: current.comment_count + 1 }
-          : current,
-      );
     } catch (caughtError) {
       const commentError = caughtError as { code?: string; message?: string };
       setError(commentError.message || "Không gửi được bình luận.");
@@ -592,19 +578,6 @@ export default function ProfilePage({ userId }: { userId: string }) {
       .eq("user_id", currentUserId);
     if (!deleteError) {
       setComments((current) => current.filter((item) => item.id !== comment.id));
-      setPosts((current) =>
-        current.map((post) =>
-          post.id === comment.post_id
-            ? { ...post, comment_count: Math.max(0, post.comment_count - 1) }
-            : post,
-        ),
-      );
-      if (commentPost) {
-        setCommentPost({
-          ...commentPost,
-          comment_count: Math.max(0, commentPost.comment_count - 1),
-        });
-      }
     }
   }
 
@@ -622,14 +595,12 @@ export default function ProfilePage({ userId }: { userId: string }) {
           .eq("following_id", userId);
         if (unfollowError) throw unfollowError;
         setIsFollowing(false);
-        setFollowerCount((count) => Math.max(0, count - 1));
       } else {
         const { error: followError } = await supabase
           .from("profile_follows")
           .insert({ follower_id: currentUserId, following_id: userId });
         if (followError) throw followError;
         setIsFollowing(true);
-        setFollowerCount((count) => count + 1);
       }
     } catch (caughtError) {
       const followError = caughtError as { code?: string; message?: string };

@@ -65,6 +65,7 @@ export default function RoomLobby({
   const [likingRoomId, setLikingRoomId] = useState("");
   const [userResults, setUserResults] = useState<SearchProfile[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
+  const [userSearchError, setUserSearchError] = useState("");
 
   const filteredRooms = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -117,20 +118,49 @@ export default function RoomLobby({
     if (keyword.length < 2) {
       return;
     }
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
     let active = true;
     const timer = window.setTimeout(async () => {
-      const pattern = `%${keyword.replace(/%/g, "")}%`;
-      const { data } = await supabase
-        .from("profiles")
-        .select("id, display_name, username, avatar, avatar_url")
-        .or(`display_name.ilike.${pattern},username.ilike.${pattern}`)
-        .limit(8);
-      if (active) {
-        setUserResults((data || []) as SearchProfile[]);
+      const supabase = getSupabaseClient();
+      if (!supabase) {
         setSearchingUsers(false);
+        setUserSearchError("Chưa kết nối Supabase để tìm người dùng.");
+        return;
       }
+
+      const escapeLikePattern = (value: string) => value.replace(/[\\%_]/g, "\\$&");
+      const namePattern = `%${escapeLikePattern(keyword)}%`;
+      const usernameKeyword = keyword.replace(/^@/, "");
+      const usernamePattern = `%${escapeLikePattern(usernameKeyword)}%`;
+      const selectProfiles = () =>
+        supabase.from("profiles").select("id, display_name, username, avatar, avatar_url");
+      const queries = [
+        selectProfiles().ilike("display_name", namePattern).limit(8),
+        selectProfiles().ilike("username", usernamePattern).limit(8),
+      ];
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(keyword)) {
+        queries.push(selectProfiles().eq("id", keyword).limit(8));
+      }
+      const results = await Promise.all(queries);
+      if (!active) return;
+
+      const failedSearch = results.find((result) => result.error);
+      if (failedSearch?.error) {
+        console.error("User search failed:", failedSearch.error);
+        setUserResults([]);
+        setUserSearchError("Không thể tìm người dùng lúc này. Hãy thử lại.");
+        setSearchingUsers(false);
+        return;
+      }
+
+      const uniqueProfiles = new Map<string, SearchProfile>();
+      for (const result of results) {
+        for (const profile of result.data ?? []) {
+          uniqueProfiles.set(profile.id, profile);
+        }
+      }
+      setUserResults([...uniqueProfiles.values()].slice(0, 8));
+      setUserSearchError("");
+      setSearchingUsers(false);
     }, 250);
     return () => {
       active = false;
@@ -314,6 +344,7 @@ export default function RoomLobby({
               onChange={(event) => {
                 const value = event.target.value;
                 setSearch(value);
+                setUserSearchError("");
                 if (value.trim().length < 2) {
                   setUserResults([]);
                   setSearchingUsers(false);
@@ -321,13 +352,15 @@ export default function RoomLobby({
                   setSearchingUsers(true);
                 }
               }}
-              placeholder="Tìm phòng hoặc người dùng…"
+              placeholder="Tìm phòng, tên, @username hoặc ID…"
               value={search}
             />
             {search.trim().length >= 2 && (
               <div className="studio-user-search-results" aria-label="Kết quả người dùng">
                 <span className="studio-user-search-title">Người dùng</span>
-                {searchingUsers ? (
+                {userSearchError ? (
+                  <p>{userSearchError}</p>
+                ) : searchingUsers ? (
                   <p>Đang tìm…</p>
                 ) : userResults.length === 0 ? (
                   <p>Không tìm thấy người dùng.</p>

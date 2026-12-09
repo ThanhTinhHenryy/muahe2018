@@ -20,7 +20,7 @@
 	- Upload media: `supabase/schemas/04_media.sql` — thêm ảnh avatar/nền phòng và Storage bucket.
 	- Chat phòng: `supabase/schemas/06_chat.sql` — tạo chat realtime; chạy sau schema Giai đoạn 2 và 3.
 	- Tính năng phòng: `supabase/schemas/07_room_features.sql` — lượt thích, cấm chat, quản lý phòng và thông báo realtime; chạy sau các schema 02, 03, 04 và 06.
-	- Trang cá nhân, theo dõi, bài đăng và quà ảo: `supabase/schemas/08_profiles_gifts.sql` — thêm bio, ID, ảnh bìa, follow/unfollow, bài đăng có ảnh, tim, bình luận và quà realtime; chạy sau schema 02, 03, 04, 06 và 07.
+	- Trang cá nhân, theo dõi, bài đăng và quà ảo: `supabase/schemas/08_profiles_gifts.sql` — thêm bio, ID, ảnh bìa, follow/unfollow, bài đăng có ảnh, tim, bình luận, quà realtime và quyền tìm/đọc hồ sơ của người dùng đã đăng nhập; chạy sau schema 02, 03, 04, 06 và 07. Chạy lại file này nếu ô tìm kiếm chỉ thấy tài khoản của mình.
 7. Chạy ứng dụng: `npm run dev`, rồi mở `http://localhost:3000`.
 
 Không gửi khóa qua chat và không đưa `.env.local` lên Git. Chỉ dùng anon/publishable key ở trình duyệt; không đưa service-role key vào code client.

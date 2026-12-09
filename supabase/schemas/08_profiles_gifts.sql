@@ -6,6 +6,15 @@ alter table public.profiles
   add column if not exists bio text,
   add column if not exists cover_url text;
 
+grant select on public.profiles to authenticated;
+
+drop policy if exists "Users can read their own profile" on public.profiles;
+drop policy if exists "Authenticated users can read profiles" on public.profiles;
+create policy "Authenticated users can read profiles"
+  on public.profiles for select
+  to authenticated
+  using (true);
+
 update public.profiles
 set username = lower(regexp_replace(coalesce(display_name, 'user'), '[^a-zA-Z0-9]+', '', 'g'))
   || substr(replace(id::text, '-', ''), 1, 6)
