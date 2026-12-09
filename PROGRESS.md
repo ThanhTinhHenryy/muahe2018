@@ -26,6 +26,17 @@
 - [x] Lưu thông báo quản lý vào `room_events` và đồng bộ tới người trong phòng qua Supabase Realtime.
 - [x] Giữ tài khoản admin mặc định chỉ trong development; production yêu cầu cấu hình thông tin đăng nhập riêng.
 - [x] `npm run lint` và `npm run build` thành công cho các thay đổi quản trị và quản lý phòng.
+- [x] Thêm trang cá nhân có tên hiển thị, ID người dùng, bio, avatar và ảnh bìa.
+- [x] Cho phép mở trang cá nhân từ avatar ở sảnh, avatar chủ phòng, danh sách thành viên và chat.
+- [x] Thêm quà ảo hoa hồng, cà phê, ngôi sao và vương miện realtime trong phòng.
+- [x] Thêm schema 08 và tự xóa tin nhắn/ảnh chat do người dùng gửi khi rời phòng.
+- [x] Thiết kế lại trang cá nhân theo phong cách social feed; chủ tài khoản có nút chỉnh sửa riêng.
+- [x] Thêm bài đăng dạng chữ/ảnh, lượt thích bài đăng và thanh điều hướng trang cá nhân.
+- [x] Nâng cấp giao diện trang cá nhân với layout social/feed mới và thẻ hồ sơ hiện đại.
+- [x] Thêm follow/unfollow, thống kê người theo dõi/đang theo dõi và trạng thái theo dõi realtime.
+- [x] Thêm tim bài đăng, bình luận realtime và thao tác xóa bình luận của chính người dùng.
+- [x] Giữ kết nối LiveKit trong root layout khi thu nhỏ live, điều hướng qua sảnh/profile và quay lại bằng mini-player.
+- [x] Mở rộng admin account management: tìm theo tên/@username/ID, xem hồ sơ, khóa/mở khóa và xóa tài khoản.
 
 ## Đang dở / lỗi đã biết
 - [ ] Trang chủ đã redesign; đang chờ chạy thử giao diện mới trên desktop/mobile.
@@ -40,7 +51,7 @@
 - [ ] Reactions và quà ảo vẫn chưa triển khai.
 
 ## Bước tiếp theo
-1. Chạy `supabase/schemas/04_media.sql`, `06_chat.sql` và bản cập nhật `07_room_features.sql` theo thứ tự trong Supabase SQL Editor.
+1. Chạy `supabase/schemas/04_media.sql`, `06_chat.sql`, bản cập nhật `07_room_features.sql` và `08_profiles_gifts.sql` theo thứ tự trong Supabase SQL Editor.
 2. Thử chat, cấm/gỡ cấm chat, kick, bổ nhiệm/gỡ quản lý và kiểm tra thông báo trên nhiều phiên người dùng.
 3. Cấu hình credential admin, `ADMIN_SESSION_SECRET` và các khóa dịch vụ phía server; thử đăng nhập `/admin`.
 4. Sau khi xác nhận các luồng hiện tại, tiếp tục reactions/quà ảo hoặc Giai đoạn 5 xin mic theo thứ tự đã chốt.

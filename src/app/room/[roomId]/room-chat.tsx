@@ -88,6 +88,7 @@ type RoomChatProps = {
   notices?: RoomNotice[];
   leftAction?: ReactNode;
   rightActions?: ReactNode;
+  onOpenProfile?: (userId: string) => void;
 };
 
 function normalizeProfile(raw: ChatMessage["profiles"]): SenderProfile | null {
@@ -107,6 +108,7 @@ export default function RoomChat({
   notices = [],
   leftAction,
   rightActions,
+  onOpenProfile,
 }: RoomChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [content, setContent] = useState("");
@@ -363,7 +365,7 @@ export default function RoomChat({
   }
 
   async function handleDeleteMessage(message: ChatMessage) {
-    if (userId !== hostId || !window.confirm("Xóa tin nhắn này khỏi phòng?")) return;
+    if (!((userId === hostId) || message.user_id === userId) || !window.confirm("Xóa tin nhắn này khỏi phòng?")) return;
     const supabase = getSupabaseClient();
     if (!supabase) {
       setError("Chưa kết nối Supabase. Hãy thử lại.");
@@ -468,20 +470,27 @@ export default function RoomChat({
             return (
               <article className="spoon-chat-group" key={entry.key}>
                 <div className="spoon-chat-sender-row">
-                  {entry.avatarUrl ? (
-                    <Image
-                      className="spoon-chat-avatar"
-                      src={entry.avatarUrl}
-                      alt=""
-                      width={32}
-                      height={32}
-                      unoptimized
-                    />
-                  ) : (
-                    <span className="spoon-chat-avatar spoon-chat-avatar-emoji" aria-hidden="true">
-                      {entry.avatar}
-                    </span>
-                  )}
+                  <button
+                    className="spoon-chat-profile-link"
+                    type="button"
+                    onClick={() => onOpenProfile?.(entry.userId)}
+                    title="Xem hồ sơ"
+                  >
+                    {entry.avatarUrl ? (
+                      <Image
+                        className="spoon-chat-avatar"
+                        src={entry.avatarUrl}
+                        alt=""
+                        width={32}
+                        height={32}
+                        unoptimized
+                      />
+                    ) : (
+                      <span className="spoon-chat-avatar spoon-chat-avatar-emoji" aria-hidden="true">
+                        {entry.avatar}
+                      </span>
+                    )}
+                  </button>
                   {entry.isDj && (
                     <span className="spoon-dj-badge">
                       <HeadphonesIcon width={10} height={10} aria-hidden="true" />
@@ -519,7 +528,7 @@ export default function RoomChat({
                             minute: "2-digit",
                           })}
                         </time>
-                        {userId === hostId && (
+                        {(userId === hostId || item.user_id === userId) && (
                           <button
                             aria-label="Xóa tin nhắn"
                             className="spoon-chat-delete-btn"

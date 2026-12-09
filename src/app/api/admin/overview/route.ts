@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const [roomsRes, profilesRes, messagesRes, msgCountRes] = await Promise.all([
+  const [roomsRes, profilesRes, messagesRes, msgCountRes, authUsersRes] = await Promise.all([
     supabase
       .from("rooms")
       .select("id, host_id, title, description, cover_url, is_live, created_at")
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       .limit(200),
     supabase
       .from("profiles")
-      .select("id, display_name, avatar, avatar_url, updated_at")
+      .select("id, display_name, username, avatar, avatar_url, updated_at")
       .order("updated_at", { ascending: false })
       .limit(300),
     supabase
@@ -37,14 +37,16 @@ export async function GET(request: NextRequest) {
       .order("created_at", { ascending: false })
       .limit(150),
     supabase.from("room_messages").select("id", { count: "exact", head: true }),
+    supabase.auth.admin.listUsers({ page: 1, perPage: 1000 }),
   ]);
 
-  if (roomsRes.error || profilesRes.error) {
+  if (roomsRes.error || profilesRes.error || authUsersRes.error) {
     return NextResponse.json(
       {
         error:
           roomsRes.error?.message ||
           profilesRes.error?.message ||
+          authUsersRes.error?.message ||
           "Không đọc được dữ liệu quản trị từ Supabase.",
       },
       { status: 500 },
@@ -52,7 +54,15 @@ export async function GET(request: NextRequest) {
   }
 
   const rooms = roomsRes.data ?? [];
-  const profiles = profilesRes.data ?? [];
+  const bannedUserIds = new Set(
+    (authUsersRes.data.users ?? [])
+      .filter((user) => user.banned_until && new Date(user.banned_until).getTime() > Date.now())
+      .map((user) => user.id),
+  );
+  const profiles = (profilesRes.data ?? []).map((profile) => ({
+    ...profile,
+    is_banned: bannedUserIds.has(profile.id),
+  }));
   const messages = messagesRes.error ? [] : (messagesRes.data ?? []);
 
   return NextResponse.json({

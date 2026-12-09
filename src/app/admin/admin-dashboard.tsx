@@ -30,9 +30,11 @@ type AdminRoom = {
 type AdminProfile = {
   id: string;
   display_name: string;
+  username?: string | null;
   avatar: string;
   avatar_url: string | null;
   updated_at: string;
+  is_banned: boolean;
 };
 
 type AdminMessage = {
@@ -233,7 +235,7 @@ export default function AdminDashboard() {
     const q = search.trim().toLowerCase();
     if (!q) return profiles;
     return profiles.filter((user) =>
-      `${user.display_name} ${user.id}`.toLowerCase().includes(q),
+      `${user.display_name} ${user.username || ""} ${user.id}`.toLowerCase().includes(q),
     );
   }, [profiles, search]);
 
@@ -314,6 +316,27 @@ export default function AdminDashboard() {
       setActionError(data.error || "Không xóa được tài khoản.");
     } else {
       setConfirmKey("");
+      await loadOverview();
+    }
+    setBusyKey("");
+  }
+
+  async function toggleUserBan(user: AdminProfile) {
+    if (!user.is_banned && !window.confirm(`Khóa tài khoản ${user.display_name}? Người dùng sẽ không thể đăng nhập cho đến khi được mở khóa.`)) {
+      return;
+    }
+    const key = `user-ban-${user.id}`;
+    setBusyKey(key);
+    setActionError("");
+    const response = await fetch(`/api/admin/users/${user.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_banned: !user.is_banned }),
+    });
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      setActionError(data.error || "Không cập nhật được trạng thái tài khoản.");
+    } else {
       await loadOverview();
     }
     setBusyKey("");
@@ -716,8 +739,12 @@ export default function AdminDashboard() {
                       ) : (
                         <div className="admin-row-title">
                           <strong>{user.display_name}</strong>
+                          {user.is_banned && <span className="admin-status-badge is-ended">Đã khóa</span>}
                           <span className="admin-id-pill">{user.id.slice(0, 8)}</span>
                         </div>
+                      )}
+                      {user.username && !isEditing && (
+                        <p className="admin-row-sub">@{user.username}</p>
                       )}
                       <p className="admin-row-sub">
                         Đã tạo {roomCountByHost.get(user.id) ?? 0} phòng · Cập nhật{" "}
@@ -726,6 +753,11 @@ export default function AdminDashboard() {
                     </div>
 
                     <div className="admin-row-actions">
+                      {!isEditing && (
+                        <Link className="admin-btn-secondary" href={`/profile/${user.id}`}>
+                          Hồ sơ
+                        </Link>
+                      )}
                       {!isEditing && (
                         <button
                           className="admin-btn-secondary"
@@ -736,6 +768,20 @@ export default function AdminDashboard() {
                           type="button"
                         >
                           Đổi tên
+                        </button>
+                      )}
+                      {!isEditing && (
+                        <button
+                          className={user.is_banned ? "admin-btn-secondary" : "admin-btn-danger"}
+                          disabled={busyKey === `user-ban-${user.id}`}
+                          onClick={() => void toggleUserBan(user)}
+                          type="button"
+                        >
+                          {busyKey === `user-ban-${user.id}`
+                            ? "Đang lưu…"
+                            : user.is_banned
+                              ? "Mở khóa"
+                              : "Khóa tài khoản"}
                         </button>
                       )}
 

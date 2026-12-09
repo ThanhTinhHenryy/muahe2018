@@ -1,4 +1,4 @@
-import AudioRoom from "./audio-room";
+import RoomEntry from "./room-entry";
 
 export const instant = false;
 
@@ -8,5 +8,5 @@ type RoomPageProps = {
 
 export default async function RoomPage({ params }: RoomPageProps) {
   const { roomId } = await params;
-  return <AudioRoom roomId={roomId} />;
+  return <RoomEntry roomId={roomId} />;
 }

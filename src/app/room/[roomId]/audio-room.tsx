@@ -15,6 +15,7 @@ import {
 import "@livekit/components-styles";
 import { RoomEvent, Track, type RemoteParticipant } from "livekit-client";
 import { getSupabaseClient } from "@/lib/supabase/client";
+import { useLiveRoomControls } from "@/app/live-room-context";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -52,6 +53,19 @@ type ParticipantMeta = {
   avatar?: string;
   avatarUrl?: string | null;
   isHost?: boolean;
+};
+
+type ProfilePreview = {
+  id: string;
+  display_name: string;
+  username: string;
+  avatar: string;
+  avatar_url: string | null;
+  cover_url: string | null;
+  bio: string;
+  followerCount: number;
+  followingCount: number;
+  postCount: number;
 };
 
 type FloatingHeart = {
@@ -128,6 +142,7 @@ function SpoonRoomStage({
   onStartLeaving: () => void;
 }) {
   const router = useRouter();
+  const { minimized, setMinimized, clearRoom } = useLiveRoomControls();
   const lkRoom = useRoomContext();
   const participants = useParticipants();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -142,6 +157,13 @@ function SpoonRoomStage({
   const [moderatorIds, setModeratorIds] = useState<string[]>([]);
   const [moderatingUserId, setModeratingUserId] = useState("");
   const [moderationError, setModerationError] = useState("");
+  const [giftTargetId, setGiftTargetId] = useState("");
+  const [giftSending, setGiftSending] = useState("");
+  const [giftBursts, setGiftBursts] = useState<Array<{ id: number; emoji: string }>>([]);
+  const [profilePreview, setProfilePreview] = useState<ProfilePreview | null>(null);
+  const [profilePreviewLoading, setProfilePreviewLoading] = useState(false);
+  const [previewFollowing, setPreviewFollowing] = useState(false);
+  const [previewFollowLoading, setPreviewFollowLoading] = useState(false);
   const noticeCounterRef = useRef(0);
 
   useEffect(() => {
@@ -294,6 +316,41 @@ function SpoonRoomStage({
       void supabase.removeChannel(channel);
     };
   }, [roomId, userId]);
+
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    const giftEmojis: Record<string, string> = {
+      rose: "🌹",
+      coffee: "☕",
+      star: "⭐",
+      crown: "👑",
+    };
+
+    const channel = supabase
+      .channel(`room-gifts:${roomId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "room_gifts", filter: `room_id=eq.${roomId}` },
+        (payload) => {
+          const giftType = (payload.new as { gift_type?: string }).gift_type || "star";
+          const burst = {
+            id: Date.now() + Math.random(),
+            emoji: giftEmojis[giftType] || "⭐",
+          };
+          setGiftBursts((current) => [...current.slice(-8), burst]);
+          window.setTimeout(() => {
+            setGiftBursts((current) => current.filter((item) => item.id !== burst.id));
+          }, 2600);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [roomId]);
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -615,16 +672,183 @@ function SpoonRoomStage({
     }
   }
 
+  async function openProfilePreview(profileId: string) {
+    const supabase = getSupabaseClient();
+    if (!supabase || !profileId) return;
+    setProfilePreviewLoading(true);
+    setProfilePreview(null);
+    try {
+      const [
+        { data: profile, error: profileError },
+        { count: followerCount },
+        { count: followingCount },
+        { count: postCount },
+        { data: followRow },
+      ] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("id, display_name, username, avatar, avatar_url, cover_url, bio")
+          .eq("id", profileId)
+          .maybeSingle(),
+        supabase
+          .from("profile_follows")
+          .select("follower_id", { count: "exact", head: true })
+          .eq("following_id", profileId),
+        supabase
+          .from("profile_follows")
+          .select("following_id", { count: "exact", head: true })
+          .eq("follower_id", profileId),
+        supabase
+          .from("profile_posts")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", profileId),
+        supabase
+          .from("profile_follows")
+          .select("follower_id")
+          .eq("follower_id", userId)
+          .eq("following_id", profileId)
+          .maybeSingle(),
+      ]);
+      if (profileError || !profile) return;
+      setProfilePreview({
+        ...(profile as Omit<ProfilePreview, "followerCount" | "followingCount" | "postCount">),
+        followerCount: followerCount || 0,
+        followingCount: followingCount || 0,
+        postCount: postCount || 0,
+      });
+      setPreviewFollowing(Boolean(followRow));
+    } finally {
+      setProfilePreviewLoading(false);
+    }
+  }
+
+  async function handlePreviewFollow() {
+    if (!profilePreview || previewFollowLoading || profilePreview.id === userId) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    setPreviewFollowLoading(true);
+    try {
+      if (previewFollowing) {
+        const { error } = await supabase
+          .from("profile_follows")
+          .delete()
+          .eq("follower_id", userId)
+          .eq("following_id", profilePreview.id);
+        if (error) throw error;
+        setPreviewFollowing(false);
+        setProfilePreview((current) =>
+          current
+            ? { ...current, followerCount: Math.max(0, current.followerCount - 1) }
+            : current,
+        );
+      } else {
+        const { error } = await supabase
+          .from("profile_follows")
+          .insert({ follower_id: userId, following_id: profilePreview.id });
+        if (error) throw error;
+        setPreviewFollowing(true);
+        setProfilePreview((current) =>
+          current ? { ...current, followerCount: current.followerCount + 1 } : current,
+        );
+      }
+    } finally {
+      setPreviewFollowLoading(false);
+    }
+  }
+
+  async function handleSendGift(giftType: "rose" | "coffee" | "star" | "crown") {
+    if (!giftTargetId || giftSending) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    setGiftSending(giftType);
+    setModerationError("");
+    const { error: giftError } = await supabase.from("room_gifts").insert({
+      room_id: roomId,
+      sender_id: userId,
+      receiver_id: giftTargetId,
+      gift_type: giftType,
+    });
+    if (giftError) {
+      setModerationError(
+        giftError.code === "42P01"
+          ? "Quà ảo chưa được cấu hình. Chạy supabase/schemas/08_profiles_gifts.sql."
+          : "Không gửi được quà. Hãy thử lại.",
+      );
+    } else {
+      setGiftTargetId("");
+    }
+    setGiftSending("");
+  }
+
   async function handleLeaveRoom() {
     if (leaving) return;
     setLeaving(true);
     onStartLeaving();
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data: ownMessages } = await supabase
+        .from("room_messages")
+        .select("id, image_path")
+        .eq("room_id", roomId)
+        .eq("user_id", userId);
+      const imagePaths = (ownMessages ?? [])
+        .map((message) => message.image_path)
+        .filter((path): path is string => Boolean(path));
+      if (imagePaths.length > 0) {
+        await supabase.storage.from("room-chat-images").remove(imagePaths);
+      }
+      await supabase
+        .from("room_messages")
+        .delete()
+        .eq("room_id", roomId)
+        .eq("user_id", userId);
+    }
     try {
       await lkRoom?.disconnect();
     } catch {
       // Ignore disconnect error on exit
     }
+    clearRoom();
     router.push("/");
+  }
+
+  if (minimized) {
+    return (
+      <main className="spoon-mini-room-shell">
+        <section className="spoon-mini-room-card" aria-label="Live đang thu nhỏ">
+          <div className="spoon-mini-room-art">
+            {room.coverUrl ? (
+              <Image src={room.coverUrl} alt="" fill unoptimized />
+            ) : (
+              <RadioIcon width={20} height={20} />
+            )}
+          </div>
+          <div className="spoon-mini-room-info">
+            <strong>{room.roomName}</strong>
+            <span><i /> LIVE · {participants.length} người</span>
+          </div>
+          <button
+            className="spoon-mini-resume"
+            type="button"
+            onClick={() => {
+              setMinimized(false);
+              router.push(`/room/${roomId}`);
+            }}
+          >
+            Quay lại live
+          </button>
+          <button
+            className="spoon-mini-end"
+            type="button"
+            onClick={() => void handleLeaveRoom()}
+            aria-label="Rời live"
+            title="Rời live"
+          >
+            ×
+          </button>
+        </section>
+      </main>
+    );
   }
 
   return (
@@ -662,12 +886,19 @@ function SpoonRoomStage({
         <header className="spoon-top-area">
           <div className="spoon-top-bar">
             <div className="spoon-host-pill">
-              <AvatarCircle
-                avatar={resolvedHostAvatar}
-                avatarUrl={resolvedHostAvatarUrl}
-                alt={resolvedHostName}
-                className="spoon-host-avatar"
-              />
+              <button
+                className="spoon-profile-preview-button"
+                type="button"
+                onClick={() => void openProfilePreview(room.hostId)}
+                title="Xem hồ sơ chủ phòng"
+              >
+                <AvatarCircle
+                  avatar={resolvedHostAvatar}
+                  avatarUrl={resolvedHostAvatarUrl}
+                  alt={resolvedHostName}
+                  className="spoon-host-avatar"
+                />
+              </button>
               <div className="spoon-host-meta">
                 <h1>{room.roomName}</h1>
                 <p>{resolvedHostName}</p>
@@ -687,6 +918,18 @@ function SpoonRoomStage({
               >
                 <UsersIcon width={14} height={14} aria-hidden="true" />
                 <span>{participants.length}</span>
+              </button>
+              <button
+                className="spoon-minimize-button"
+                type="button"
+                onClick={() => {
+                  setMinimized(true);
+                  router.push("/");
+                }}
+                aria-label="Thu nhỏ live và về sảnh"
+                title="Thu nhỏ live"
+              >
+                −
               </button>
               <button
                 className="spoon-close-button"
@@ -724,12 +967,19 @@ function SpoonRoomStage({
             className={`spoon-guest-card${featuredGuest.isSpeaking ? " is-speaking" : ""}`}
             aria-label="Người tham gia nổi bật"
           >
-            <AvatarCircle
-              avatar={featuredGuest.meta.avatar}
-              avatarUrl={featuredGuest.meta.avatarUrl}
-              alt={featuredGuest.name}
-              className="spoon-guest-avatar"
-            />
+            <button
+              className="spoon-profile-preview-button"
+              type="button"
+              onClick={() => void openProfilePreview(featuredGuest.identity)}
+              title="Xem hồ sơ"
+            >
+              <AvatarCircle
+                avatar={featuredGuest.meta.avatar}
+                avatarUrl={featuredGuest.meta.avatarUrl}
+                alt={featuredGuest.name}
+                className="spoon-guest-avatar"
+              />
+            </button>
             <span className="spoon-guest-name">{featuredGuest.name}</span>
           </aside>
         )}
@@ -757,15 +1007,31 @@ function SpoonRoomStage({
                 const isChatBanned = bannedUserIds.includes(participant.identity);
                 return (
                   <div className="spoon-member-row" key={participant.identity}>
-                    <AvatarCircle
-                      avatar={participant.meta.avatar}
-                      avatarUrl={participant.meta.avatarUrl}
-                      alt={participant.name}
-                      className="spoon-member-avatar"
-                    />
-                    <span className="spoon-member-name">{participant.name}</span>
+                    <button
+                      className="spoon-member-profile"
+                      type="button"
+                      onClick={() => void openProfilePreview(participant.identity)}
+                      title="Xem hồ sơ"
+                    >
+                      <AvatarCircle
+                        avatar={participant.meta.avatar}
+                        avatarUrl={participant.meta.avatarUrl}
+                        alt={participant.name}
+                        className="spoon-member-avatar"
+                      />
+                      <span className="spoon-member-name">{participant.name}</span>
+                    </button>
                     {isDj && <span className="spoon-dj-badge">DJ</span>}
                     {isManager && !isDj && <span className="spoon-manager-badge">Quản lý</span>}
+                    {participant.identity !== userId && (
+                      <button
+                        className="spoon-member-action"
+                        onClick={() => setGiftTargetId(participant.identity)}
+                        type="button"
+                      >
+                        Tặng quà
+                      </button>
+                    )}
                     {!isDj && (
                       <div className="spoon-member-actions">
                         {room.isHost && participant.identity !== userId && (
@@ -807,6 +1073,145 @@ function SpoonRoomStage({
           </aside>
         )}
 
+        {giftTargetId && (
+          <aside className="spoon-gift-picker" aria-label="Chọn quà ảo">
+            <button
+              className="spoon-gift-close"
+              onClick={() => setGiftTargetId("")}
+              type="button"
+              aria-label="Đóng"
+            >
+              <CloseIcon width={14} height={14} />
+            </button>
+            <strong>Tặng quà cho {participantProfiles[giftTargetId]?.display_name || "người tham gia"}</strong>
+            <div className="spoon-gift-options">
+              {([
+                ["rose", "🌹", "Hoa hồng"],
+                ["coffee", "☕", "Cà phê"],
+                ["star", "⭐", "Ngôi sao"],
+                ["crown", "👑", "Vương miện"],
+              ] as const).map(([type, emoji, label]) => (
+                <button
+                  key={type}
+                  disabled={Boolean(giftSending)}
+                  onClick={() => void handleSendGift(type)}
+                  type="button"
+                >
+                  <span>{emoji}</span>
+                  <small>{label}</small>
+                </button>
+              ))}
+            </div>
+          </aside>
+        )}
+
+        {(profilePreviewLoading || profilePreview) && (
+          <div
+            className="spoon-profile-preview-backdrop"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) {
+                setProfilePreview(null);
+                setProfilePreviewLoading(false);
+              }
+            }}
+          >
+            <section className="spoon-profile-preview" role="dialog" aria-modal="true" aria-label="Hồ sơ người dùng">
+              <button
+                className="spoon-profile-preview-close"
+                type="button"
+                onClick={() => {
+                  setProfilePreview(null);
+                  setProfilePreviewLoading(false);
+                }}
+                aria-label="Đóng"
+              >
+                <CloseIcon width={16} height={16} />
+              </button>
+              {profilePreviewLoading ? (
+                <div className="spoon-profile-preview-loading">Đang tải hồ sơ…</div>
+              ) : profilePreview ? (
+                <>
+                  {profilePreview.cover_url ? (
+                    <div className="spoon-profile-preview-cover">
+                      <Image src={profilePreview.cover_url} alt="" fill unoptimized />
+                    </div>
+                  ) : (
+                    <div className="spoon-profile-preview-cover is-empty" />
+                  )}
+                  <div className="spoon-profile-preview-body">
+                    {profilePreview.avatar_url ? (
+                      <Image
+                        className="spoon-profile-preview-avatar"
+                        src={profilePreview.avatar_url}
+                        alt={profilePreview.display_name}
+                        width={84}
+                        height={84}
+                        unoptimized
+                      />
+                    ) : (
+                      <span className="spoon-profile-preview-avatar is-emoji">
+                        {profilePreview.avatar || "🎧"}
+                      </span>
+                    )}
+                    <h2>{profilePreview.display_name}</h2>
+                    <p className="spoon-profile-preview-username">@{profilePreview.username}</p>
+                    <p className="spoon-profile-preview-bio">
+                      {profilePreview.bio || "Chưa có giới thiệu."}
+                    </p>
+                    <div className="spoon-profile-preview-stats">
+                      <span><strong>{profilePreview.followerCount}</strong><small>Người theo dõi</small></span>
+                      <span><strong>{profilePreview.followingCount}</strong><small>Đang theo dõi</small></span>
+                      <span><strong>{profilePreview.postCount}</strong><small>Bài đăng</small></span>
+                    </div>
+                    <div
+                      className={`spoon-profile-preview-actions${profilePreview.id === userId ? " is-own-profile" : ""}`}
+                    >
+                      {profilePreview.id !== userId && (
+                        <button
+                          className={previewFollowing ? "is-following" : ""}
+                          type="button"
+                          disabled={previewFollowLoading}
+                          onClick={() => void handlePreviewFollow()}
+                        >
+                          {previewFollowing ? "Đang theo dõi" : "Theo dõi"}
+                        </button>
+                      )}
+                      {profilePreview.id !== userId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGiftTargetId(profilePreview.id);
+                            setProfilePreview(null);
+                            setProfilePreviewLoading(false);
+                          }}
+                        >
+                          Tặng quà
+                        </button>
+                      )}
+                      <Link
+                        className="spoon-profile-preview-link"
+                        href={`/profile/${profilePreview.id}`}
+                        onClick={() => {
+                          setProfilePreview(null);
+                          setProfilePreviewLoading(false);
+                        }}
+                      >
+                        Xem trang cá nhân
+                      </Link>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </section>
+          </div>
+        )}
+
+        <div className="spoon-gift-bursts" aria-hidden="true">
+          {giftBursts.map((gift) => (
+            <span key={gift.id}>{gift.emoji}</span>
+          ))}
+        </div>
+
         <div className="spoon-floating-hearts" aria-hidden="true">
           {floatingHearts.map((heart) => (
             <span
@@ -837,6 +1242,7 @@ function SpoonRoomStage({
             participantProfiles={participantProfiles}
             notices={notices}
             bannedUserIds={bannedUserIds}
+            onOpenProfile={(profileId) => void openProfilePreview(profileId)}
             leftAction={
               <button
                 className="spoon-dock-icon-btn"
@@ -888,6 +1294,7 @@ function SpoonRoomStage({
 }
 
 export default function AudioRoom({ roomId }: AudioRoomProps) {
+  const { clearRoom } = useLiveRoomControls();
   const [room, setRoom] = useState<RoomSessionInfo | null>(null);
   const [displayName, setDisplayName] = useState("Người nghe");
   const [avatar, setAvatar] = useState("🎧");
@@ -1003,7 +1410,9 @@ export default function AudioRoom({ roomId }: AudioRoomProps) {
             >
               Tham gia lại
             </button>
-            <Link className="spoon-status-back" href="/">← Quay về danh sách phòng</Link>
+            <Link className="spoon-status-back" href="/" onClick={clearRoom}>
+              ← Quay về danh sách phòng
+            </Link>
           </div>
         </section>
       </main>

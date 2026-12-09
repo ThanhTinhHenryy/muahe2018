@@ -27,6 +27,14 @@ type Room = {
   like_count: number;
 };
 
+type SearchProfile = {
+  id: string;
+  display_name: string;
+  username: string;
+  avatar: string;
+  avatar_url: string | null;
+};
+
 type RoomLobbyProps = {
   userId: string;
   displayName: string;
@@ -55,6 +63,8 @@ export default function RoomLobby({
   const [coverPreview, setCoverPreview] = useState("");
   const [likedRoomIds, setLikedRoomIds] = useState<Set<string>>(new Set());
   const [likingRoomId, setLikingRoomId] = useState("");
+  const [userResults, setUserResults] = useState<SearchProfile[]>([]);
+  const [searchingUsers, setSearchingUsers] = useState(false);
 
   const filteredRooms = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -101,6 +111,32 @@ export default function RoomLobby({
     setLoading(false);
     setRefreshing(false);
   }, [userId]);
+
+  useEffect(() => {
+    const keyword = search.trim();
+    if (keyword.length < 2) {
+      return;
+    }
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      const pattern = `%${keyword.replace(/%/g, "")}%`;
+      const { data } = await supabase
+        .from("profiles")
+        .select("id, display_name, username, avatar, avatar_url")
+        .or(`display_name.ilike.${pattern},username.ilike.${pattern}`)
+        .limit(8);
+      if (active) {
+        setUserResults((data || []) as SearchProfile[]);
+        setSearchingUsers(false);
+      }
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [search]);
 
   async function handleLikeRoom(roomId: string) {
     if (likedRoomIds.has(roomId) || likingRoomId) return;
@@ -273,12 +309,50 @@ export default function RoomLobby({
 
           <label className="studio-search">
             <SearchIcon width={15} height={15} aria-hidden="true" />
-            <span className="sr-only">Tìm phòng live</span>
+            <span className="sr-only">Tìm phòng live hoặc người dùng</span>
             <input
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Tìm phòng đang phát…"
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearch(value);
+                if (value.trim().length < 2) {
+                  setUserResults([]);
+                  setSearchingUsers(false);
+                } else {
+                  setSearchingUsers(true);
+                }
+              }}
+              placeholder="Tìm phòng hoặc người dùng…"
               value={search}
             />
+            {search.trim().length >= 2 && (
+              <div className="studio-user-search-results" aria-label="Kết quả người dùng">
+                <span className="studio-user-search-title">Người dùng</span>
+                {searchingUsers ? (
+                  <p>Đang tìm…</p>
+                ) : userResults.length === 0 ? (
+                  <p>Không tìm thấy người dùng.</p>
+                ) : (
+                  userResults.map((item) => (
+                    <Link
+                      className="studio-user-search-row"
+                      href={`/profile/${item.id}`}
+                      key={item.id}
+                      onClick={() => setSearch("")}
+                    >
+                      {item.avatar_url ? (
+                        <Image src={item.avatar_url} alt="" width={38} height={38} unoptimized />
+                      ) : (
+                        <span>{item.avatar || "🎧"}</span>
+                      )}
+                      <span>
+                        <strong>{item.display_name}</strong>
+                        <small>@{item.username}</small>
+                      </span>
+                    </Link>
+                  ))
+                )}
+              </div>
+            )}
           </label>
 
           <div className="studio-topbar-right">
@@ -292,6 +366,7 @@ export default function RoomLobby({
             </button>
 
             <div className="studio-user-chip">
+              <Link className="studio-profile-link" href={`/profile/${userId}`} title="Mở trang cá nhân">
               {avatarUrl ? (
                 <Image
                   className="studio-user-avatar"
@@ -307,6 +382,7 @@ export default function RoomLobby({
                 </span>
               )}
               <span className="studio-user-name">{displayName}</span>
+              </Link>
               <button
                 className="studio-signout-btn"
                 onClick={onSignOut}
@@ -561,10 +637,10 @@ export default function RoomLobby({
           <PlusIcon width={22} height={22} />
         </button>
 
-        <button className="studio-mobile-tab" onClick={onSignOut} type="button">
-          <LogOutIcon width={19} height={19} />
-          <span>Thoát</span>
-        </button>
+        <Link className="studio-mobile-tab" href={`/profile/${userId}`}>
+          <span aria-hidden="true">●</span>
+          <span>Cá nhân</span>
+        </Link>
       </nav>
     </main>
   );

@@ -20,6 +20,7 @@
 	- Upload media: `supabase/schemas/04_media.sql` — thêm ảnh avatar/nền phòng và Storage bucket.
 	- Chat phòng: `supabase/schemas/06_chat.sql` — tạo chat realtime; chạy sau schema Giai đoạn 2 và 3.
 	- Tính năng phòng: `supabase/schemas/07_room_features.sql` — lượt thích, cấm chat, quản lý phòng và thông báo realtime; chạy sau các schema 02, 03, 04 và 06.
+	- Trang cá nhân, theo dõi, bài đăng và quà ảo: `supabase/schemas/08_profiles_gifts.sql` — thêm bio, ID, ảnh bìa, follow/unfollow, bài đăng có ảnh, tim, bình luận và quà realtime; chạy sau schema 02, 03, 04, 06 và 07.
 7. Chạy ứng dụng: `npm run dev`, rồi mở `http://localhost:3000`.
 
 Không gửi khóa qua chat và không đưa `.env.local` lên Git. Chỉ dùng anon/publishable key ở trình duyệt; không đưa service-role key vào code client.
@@ -48,6 +49,8 @@ Sau khi đặt `LIVEKIT_URL`, `LIVEKIT_API_KEY` và `LIVEKIT_API_SECRET` trong `
 ## Quản lý phòng live
 
 Chủ phòng có thể bổ nhiệm/gỡ quản lý trong danh sách thành viên. Chủ phòng và quản lý được cấm chat hoặc kick thành viên; không ai ngoài chủ phòng có thể cấm chat hay kick chủ phòng. Các thao tác được lưu thành thông báo realtime để mọi người trong phòng cùng thấy. Cần chạy `supabase/schemas/07_room_features.sql` và cấu hình `SUPABASE_SERVICE_ROLE_KEY` cùng các biến LiveKit ở server.
+
+Trong phòng live, dùng nút thu nhỏ để tiếp tục nghe khi quay về sảnh hoặc mở trang cá nhân/tìm kiếm; mini-player có nút quay lại live và rời phòng. Trang `/admin` hỗ trợ tìm tài khoản, mở hồ sơ, đổi tên, khóa/mở khóa và xóa account; cần cấu hình `SUPABASE_SERVICE_ROLE_KEY`.
 
 ## Cấu trúc chính
 

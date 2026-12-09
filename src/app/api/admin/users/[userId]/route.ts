@@ -17,7 +17,23 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 
   const { userId } = await context.params;
-  const body = (await request.json().catch(() => null)) as { display_name?: string } | null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+    return NextResponse.json({ error: "Mã tài khoản không hợp lệ." }, { status: 400 });
+  }
+  const body = (await request.json().catch(() => null)) as {
+    display_name?: string;
+    is_banned?: boolean;
+  } | null;
+  if (typeof body?.is_banned === "boolean") {
+    const { error: banError } = await supabase.auth.admin.updateUserById(userId, {
+      ban_duration: body.is_banned ? "876000h" : "none",
+    });
+    if (banError) {
+      return NextResponse.json({ error: banError.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, is_banned: body.is_banned });
+  }
+
   const name = body?.display_name?.trim() || "";
   if (name.length < 2 || name.length > 30) {
     return NextResponse.json({ error: "Tên hiển thị cần từ 2 đến 30 ký tự." }, { status: 400 });
