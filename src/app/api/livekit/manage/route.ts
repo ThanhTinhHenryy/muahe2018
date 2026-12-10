@@ -1,14 +1,26 @@
 import { createClient } from "@supabase/supabase-js";
-import { RoomServiceClient } from "livekit-server-sdk";
+import { RoomServiceClient, TrackSource } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 
-type ManageAction = "ban" | "unban" | "promote" | "demote";
+type ManageAction =
+  | "ban"
+  | "unban"
+  | "promote"
+  | "demote"
+  | "mic_on"
+  | "mic_off"
+  | "request_mic"
+  | "approve_mic"
+  | "reject_mic";
 
 type ManageRequest = {
   roomId?: string;
   targetUserId?: string;
   action?: ManageAction;
+  requestId?: number;
 };
+
+type LiveKitParticipant = Awaited<ReturnType<RoomServiceClient["listParticipants"]>>[number];
 
 function getLiveKitRoomService(url: string, apiKey: string, apiSecret: string) {
   const liveKitHost = new URL(url);
@@ -18,6 +30,25 @@ function getLiveKitRoomService(url: string, apiKey: string, apiSecret: string) {
     throw new Error("Địa chỉ LiveKit không hợp lệ.");
   }
   return new RoomServiceClient(liveKitHost.toString(), apiKey, apiSecret);
+}
+
+function updateMicrophonePermission(
+  roomService: RoomServiceClient,
+  roomId: string,
+  participant: LiveKitParticipant,
+  enabled: boolean,
+) {
+  return roomService.updateParticipant(roomId, participant.identity, {
+    permission: {
+      canSubscribe: participant.permission?.canSubscribe ?? true,
+      canPublish: enabled,
+      canPublishData: participant.permission?.canPublishData ?? true,
+      canPublishSources: enabled ? [TrackSource.MICROPHONE] : [],
+      hidden: participant.permission?.hidden ?? false,
+      recorder: participant.permission?.recorder ?? false,
+      canUpdateMetadata: participant.permission?.canUpdateMetadata ?? false,
+    },
+  });
 }
 
 export async function POST(request: Request) {
@@ -44,12 +75,32 @@ export async function POST(request: Request) {
   const roomId = body?.roomId?.trim() || "";
   const targetUserId = body?.targetUserId?.trim() || "";
   const action = body?.action;
+  const requestId = body?.requestId ?? 0;
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (!uuidPattern.test(roomId) || !uuidPattern.test(targetUserId)) {
     return NextResponse.json({ error: "Mã phòng hoặc người dùng không hợp lệ." }, { status: 400 });
   }
-  if (!action || !["ban", "unban", "promote", "demote"].includes(action)) {
+  if (
+    !action ||
+    ![
+      "ban",
+      "unban",
+      "promote",
+      "demote",
+      "mic_on",
+      "mic_off",
+      "request_mic",
+      "approve_mic",
+      "reject_mic",
+    ].includes(action)
+  ) {
     return NextResponse.json({ error: "Thao tác quản lý không hợp lệ." }, { status: 400 });
+  }
+  if (
+    (action === "approve_mic" || action === "reject_mic") &&
+    (!Number.isSafeInteger(requestId) || requestId < 1)
+  ) {
+    return NextResponse.json({ error: "Yêu cầu lên mic không hợp lệ." }, { status: 400 });
   }
 
   const authClient = createClient(supabaseUrl, supabaseAnonKey, {
@@ -61,7 +112,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Phiên đăng nhập không hợp lệ." }, { status: 401 });
   }
   const actorId = authData.user.id;
-  if (actorId === targetUserId) {
+  if (action === "request_mic" && actorId !== targetUserId) {
+    return NextResponse.json({ error: "Bạn chỉ có thể yêu cầu lên mic cho chính mình." }, { status: 403 });
+  }
+  if (action !== "request_mic" && actorId === targetUserId) {
     return NextResponse.json({ error: "Bạn không thể tự quản lý chính mình." }, { status: 400 });
   }
 
@@ -85,7 +139,18 @@ export async function POST(request: Request) {
   }
 
   const isHost = room.host_id === actorId;
-  if (!isHost) {
+  const hostOnlyAction = [
+    "promote",
+    "demote",
+    "mic_on",
+    "mic_off",
+    "approve_mic",
+    "reject_mic",
+  ].includes(action);
+  if (hostOnlyAction && !isHost) {
+    return NextResponse.json({ error: "Chỉ chủ phòng mới được thực hiện thao tác này." }, { status: 403 });
+  }
+  if (!isHost && action !== "request_mic") {
     const { data: moderator, error: moderatorError } = await adminClient
       .from("room_moderators")
       .select("user_id")
@@ -102,20 +167,130 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Bạn không có quyền quản lý phòng này." }, { status: 403 });
     }
   }
-  if ((action === "promote" || action === "demote") && !isHost) {
-    return NextResponse.json({ error: "Chỉ chủ phòng mới được phân quyền quản lý." }, { status: 403 });
-  }
 
   let roomService: RoomServiceClient;
+  let targetParticipant: Awaited<ReturnType<RoomServiceClient["listParticipants"]>>[number] | undefined;
   try {
     roomService = getLiveKitRoomService(liveKitUrl, apiKey, apiSecret);
     const participants = await roomService.listParticipants(roomId);
-    if (!participants.some((participant) => participant.identity === targetUserId)) {
-      return NextResponse.json({ error: "Người này không còn ở trong phòng." }, { status: 404 });
-    }
+    targetParticipant = participants.find((participant) => participant.identity === targetUserId);
   } catch (error) {
     console.error("Failed to verify room participant for moderation:", error);
     return NextResponse.json({ error: "Không thể kiểm tra thành viên trong phòng." }, { status: 502 });
+  }
+  if (!targetParticipant) {
+    if (action !== "reject_mic") {
+      return NextResponse.json({ error: "Người này không còn ở trong phòng." }, { status: 404 });
+    }
+  }
+
+  if (action === "request_mic") {
+    if (targetParticipant?.permission?.canPublish) {
+      const allowedSources = targetParticipant.permission.canPublishSources;
+      if (!allowedSources.length || allowedSources.includes(TrackSource.MICROPHONE)) {
+        return NextResponse.json({ error: "Bạn đã được cấp quyền lên mic." }, { status: 409 });
+      }
+    }
+    const { data: micRequest, error: requestError } = await adminClient
+      .from("room_mic_requests")
+      .insert({ room_id: roomId, user_id: actorId })
+      .select("id")
+      .single();
+    if (requestError) {
+      if (requestError.code === "23505") {
+        return NextResponse.json({ error: "Yêu cầu của bạn đang chờ chủ phòng xử lý." }, { status: 409 });
+      }
+      console.error("Failed to create room microphone request:", requestError);
+      return NextResponse.json(
+        { error: "Không gửi được yêu cầu lên mic. Hãy chạy supabase/schemas/10_room_mic_requests.sql." },
+        { status: 500 },
+      );
+    }
+    return NextResponse.json({ ok: true, requestId: micRequest.id });
+  }
+
+  if (action === "approve_mic" || action === "reject_mic") {
+    const { data: micRequest, error: micRequestError } = await adminClient
+      .from("room_mic_requests")
+      .select("id, user_id")
+      .eq("id", requestId)
+      .eq("room_id", roomId)
+      .eq("status", "pending")
+      .maybeSingle();
+    if (micRequestError) {
+      console.error("Failed to load pending microphone request:", micRequestError);
+      return NextResponse.json({ error: "Không tải được yêu cầu lên mic." }, { status: 500 });
+    }
+    if (!micRequest || micRequest.user_id !== targetUserId) {
+      return NextResponse.json({ error: "Yêu cầu đã được xử lý hoặc không còn hợp lệ." }, { status: 409 });
+    }
+
+    if (action === "approve_mic") {
+      if (!targetParticipant) {
+        return NextResponse.json({ error: "Người này không còn ở trong phòng." }, { status: 404 });
+      }
+      try {
+        await updateMicrophonePermission(roomService, roomId, targetParticipant, true);
+      } catch (error) {
+        console.error("Failed to approve participant microphone request:", error);
+        return NextResponse.json({ error: "Không thể cấp quyền micro." }, { status: 502 });
+      }
+    }
+
+    const { data: resolvedRequest, error: resolveError } = await adminClient
+      .from("room_mic_requests")
+      .update({
+        status: action === "approve_mic" ? "approved" : "rejected",
+        resolved_at: new Date().toISOString(),
+        resolved_by: actorId,
+      })
+      .eq("id", micRequest.id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+    if (resolveError || !resolvedRequest) {
+      console.error("Failed to resolve room microphone request:", resolveError);
+      return NextResponse.json(
+        {
+          error:
+            action === "approve_mic"
+              ? "Mic đã được cấp nhưng chưa lưu được trạng thái yêu cầu."
+              : "Không cập nhật được trạng thái yêu cầu.",
+        },
+        { status: 500 },
+      );
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (action === "mic_on" || action === "mic_off") {
+    if (!targetParticipant) {
+      return NextResponse.json({ error: "Người này không còn ở trong phòng." }, { status: 404 });
+    }
+    try {
+      await updateMicrophonePermission(roomService, roomId, targetParticipant, action === "mic_on");
+    } catch (error) {
+      console.error("Failed to update participant microphone permission:", error);
+      return NextResponse.json({ error: "Không thể cập nhật quyền micro." }, { status: 502 });
+    }
+    const { error: requestResolutionError } = await adminClient
+      .from("room_mic_requests")
+      .update({
+        status: action === "mic_on" ? "approved" : "rejected",
+        resolved_at: new Date().toISOString(),
+        resolved_by: actorId,
+      })
+      .eq("room_id", roomId)
+      .eq("user_id", targetUserId)
+      .eq("status", "pending");
+    if (requestResolutionError && requestResolutionError.code !== "42P01") {
+      console.error("Failed to resolve pending microphone request:", requestResolutionError);
+      return NextResponse.json({
+        ok: true,
+        warning: "Đã đổi quyền micro nhưng chưa cập nhật được trạng thái yêu cầu.",
+      });
+    }
+    return NextResponse.json({ ok: true });
   }
 
   const { data: profiles, error: profilesError } = await adminClient

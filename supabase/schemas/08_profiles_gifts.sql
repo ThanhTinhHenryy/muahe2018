@@ -405,6 +405,7 @@ create policy "Users can send gifts in live rooms"
       from public.rooms
       where public.rooms.id = room_gifts.room_id
         and public.rooms.is_live = true
+        and public.rooms.host_id = room_gifts.receiver_id
     )
   );
 

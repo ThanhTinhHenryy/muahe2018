@@ -96,6 +96,17 @@ function normalizeProfile(raw: ChatMessage["profiles"]): SenderProfile | null {
   return Array.isArray(raw) ? raw[0] || null : raw;
 }
 
+function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const messagesById = new Map(current.map((message) => [message.id, message]));
+  incoming.forEach((message) => messagesById.set(message.id, message));
+  return [...messagesById.values()]
+    .sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime() || a.id - b.id,
+    )
+    .slice(-100);
+}
+
 export default function RoomChat({
   roomId,
   userId,
@@ -117,10 +128,23 @@ export default function RoomChat({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState("");
   const [deletingMessageIds, setDeletingMessageIds] = useState<Set<number>>(new Set());
+  const messageInputRef = useRef<HTMLInputElement>(null);
+  const chatFormRef = useRef<HTMLFormElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const previewUrlRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const participantProfilesRef = useRef(participantProfiles);
   const isChatBanned = bannedUserIds.includes(userId);
+
+  useEffect(() => {
+    participantProfilesRef.current = participantProfiles;
+  }, [participantProfiles]);
+
+  useEffect(() => {
+    if (!isChatBanned && window.matchMedia("(pointer: fine)").matches) {
+      messageInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [isChatBanned]);
 
   useEffect(() => {
     return () => {
@@ -138,7 +162,7 @@ export default function RoomChat({
       .from("room_messages")
       .select("id, room_id, user_id, content, image_path, created_at, profiles(display_name, avatar, avatar_url)")
       .eq("room_id", roomId)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(100)
       .then(({ data, error: loadError }) => {
         if (!active) return;
@@ -146,11 +170,11 @@ export default function RoomChat({
           setError("Chưa tải được chat. Hãy chạy supabase/schemas/06_chat.sql.");
           return;
         }
-        const normalized = ((data || []) as unknown as ChatMessage[]).map((message) => ({
+        const normalized = ((data || []) as unknown as ChatMessage[]).reverse().map((message) => ({
           ...message,
           profiles: normalizeProfile(message.profiles),
         }));
-        setMessages(normalized);
+        setMessages((current) => mergeMessages(current, normalized));
       });
 
     const channel = supabase
@@ -160,18 +184,22 @@ export default function RoomChat({
         { event: "INSERT", schema: "public", table: "room_messages", filter: `room_id=eq.${roomId}` },
         async (payload) => {
           const inserted = payload.new as ChatMessage;
-          const { data: sender } = await supabase
-            .from("profiles")
-            .select("display_name, avatar, avatar_url")
-            .eq("id", inserted.user_id)
-            .maybeSingle();
+          let sender: SenderProfile | null =
+            participantProfilesRef.current[inserted.user_id] || null;
+          if (!sender) {
+            const { data, error: profileError } = await supabase
+              .from("profiles")
+              .select("display_name, avatar, avatar_url")
+              .eq("id", inserted.user_id)
+              .maybeSingle();
+            if (profileError) {
+              console.error("Failed to load chat sender profile:", profileError);
+            }
+            sender = data;
+          }
           if (!active) return;
           inserted.profiles = sender;
-          setMessages((current) =>
-            current.some((message) => message.id === inserted.id)
-              ? current
-              : [...current, inserted],
-          );
+          setMessages((current) => mergeMessages(current, [inserted]));
         },
       )
       .on(
@@ -289,6 +317,7 @@ export default function RoomChat({
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const shouldRestoreFocus = chatFormRef.current?.contains(document.activeElement) ?? false;
     const cleanContent = content.trim();
     if (isChatBanned) {
       setError("Chủ phòng hoặc quản lý đã cấm bạn gửi tin nhắn trong phòng này.");
@@ -361,6 +390,17 @@ export default function RoomChat({
       setError("Không kết nối được để gửi tin nhắn. Hãy thử lại.");
     } finally {
       setSending(false);
+      if (shouldRestoreFocus) {
+        requestAnimationFrame(() => {
+          const activeElement = document.activeElement;
+          if (
+            !isChatBanned &&
+            (activeElement === document.body || chatFormRef.current?.contains(activeElement))
+          ) {
+            messageInputRef.current?.focus({ preventScroll: true });
+          }
+        });
+      }
     }
   }
 
@@ -442,7 +482,6 @@ export default function RoomChat({
                         alt=""
                         width={20}
                         height={20}
-                        unoptimized
                       />
                     ) : (
                       <span className="spoon-presence-emoji" aria-hidden="true">
@@ -483,7 +522,6 @@ export default function RoomChat({
                         alt=""
                         width={32}
                         height={32}
-                        unoptimized
                       />
                     ) : (
                       <span className="spoon-chat-avatar spoon-chat-avatar-emoji" aria-hidden="true">
@@ -519,7 +557,6 @@ export default function RoomChat({
                             alt="Ảnh được gửi trong chat"
                             width={260}
                             height={220}
-                            unoptimized
                           />
                         )}
                         <time dateTime={item.created_at}>
@@ -575,7 +612,7 @@ export default function RoomChat({
 
       <div className="spoon-bottom-dock">
         {leftAction}
-        <form className="spoon-chat-input-pill" onSubmit={handleSend}>
+        <form className="spoon-chat-input-pill" onSubmit={handleSend} ref={chatFormRef}>
           <span className="spoon-chat-input-icon" aria-hidden="true">
             <MessageIcon width={16} height={16} />
           </span>
@@ -583,8 +620,9 @@ export default function RoomChat({
             aria-label="Nội dung tin nhắn"
             maxLength={500}
             onChange={(event) => setContent(event.target.value)}
-            placeholder={isChatBanned ? "Bạn đang bị cấm chat trong phòng này" : "Trò chuyện…"}
+            placeholder={isChatBanned ? "Bạn đang bị cấm chat trong phòng này" : "Nhập tin nhắn…"}
             disabled={isChatBanned || sending}
+            ref={messageInputRef}
             value={content}
           />
           <input
@@ -603,16 +641,14 @@ export default function RoomChat({
           >
             <ImageIcon width={16} height={16} />
           </button>
-          {(content.trim() || imageFile) && (
-            <button
-              className="spoon-chat-send-btn"
-              disabled={sending || isChatBanned}
-              type="submit"
-              aria-label="Gửi tin nhắn"
-            >
-              <SendIcon width={14} height={14} />
-            </button>
-          )}
+          <button
+            className="spoon-chat-send-btn"
+            disabled={sending || isChatBanned || (!content.trim() && !imageFile)}
+            type="submit"
+            aria-label="Gửi tin nhắn"
+          >
+            <SendIcon width={14} height={14} />
+          </button>
         </form>
         {rightActions}
       </div>

@@ -1,8 +1,8 @@
 # PROGRESS
 
 ## Trạng thái hiện tại
-- Giai đoạn đang làm: 6 - Chat realtime và quản lý phòng (mã đã hoàn thiện, chờ xác nhận trên Supabase)
-- Phần trăm hoàn thành ước lượng: 92%
+- Giai đoạn đang làm: Hoàn thiện live, thông báo và tối ưu hiệu năng
+- Phần trăm hoàn thành ước lượng: 98%
 
 ## Đã hoàn thành
 - [x] Khởi tạo Next.js App Router + TypeScript + Tailwind CSS + ESLint (package.json, src/app/)
@@ -11,7 +11,7 @@
 - [x] Đặt metadata tiếng Việt cho app (src/app/layout.tsx)
 - [x] Thêm Supabase client phía trình duyệt dùng URL + anon key (src/lib/supabase/client.ts)
 - [x] Làm form tên hiển thị, chọn emoji avatar và đăng nhập anonymous (src/app/profile-setup.tsx)
-- [x] Thêm bảng hồ sơ và RLS để mỗi người chỉ truy cập hồ sơ của mình (supabase/schemas/02_profiles.sql)
+- [x] Thêm bảng hồ sơ và RLS giới hạn quyền sửa hồ sơ theo chủ sở hữu (supabase/schemas/02_profiles.sql)
 - [x] Viết hướng dẫn tạo Supabase, bật Anonymous Auth và chạy schema (README.md)
 - [x] Người dùng xác nhận đăng nhập thành công và hồ sơ hiển thị trên app.
 - [x] Thêm bảng rooms, quyền RLS: đọc phòng live, chỉ host tạo/kết thúc phòng (supabase/schemas/03_rooms.sql)
@@ -26,7 +26,7 @@
 - [x] Lưu thông báo quản lý vào `room_events` và đồng bộ tới người trong phòng qua Supabase Realtime.
 - [x] Giữ tài khoản admin mặc định chỉ trong development; production yêu cầu cấu hình thông tin đăng nhập riêng.
 - [x] `npm run lint` và `npm run build` thành công cho các thay đổi quản trị và quản lý phòng.
-- [x] Thêm trang cá nhân có tên hiển thị, ID người dùng, bio, avatar và ảnh bìa.
+- [x] Thêm trang cá nhân có tên hiển thị, bio, avatar và ảnh bìa; ẩn ID kỹ thuật khỏi giao diện.
 - [x] Cho phép mở trang cá nhân từ avatar ở sảnh, avatar chủ phòng, danh sách thành viên và chat.
 - [x] Thêm quà ảo hoa hồng, cà phê, ngôi sao và vương miện realtime trong phòng.
 - [x] Thêm schema 08 và tự xóa tin nhắn/ảnh chat do người dùng gửi khi rời phòng.
@@ -35,6 +35,12 @@
 - [x] Nâng cấp giao diện trang cá nhân với layout social/feed mới và thẻ hồ sơ hiện đại.
 - [x] Thêm follow/unfollow, thống kê người theo dõi/đang theo dõi và trạng thái theo dõi realtime.
 - [x] Thêm tim bài đăng, bình luận realtime và thao tác xóa bình luận của chính người dùng.
+- [x] Chỉ cho phép gửi quà trong live và chỉ nhận bởi chủ live; giao diện tặng quà tập trung một chỗ.
+- [x] Người nghe gửi yêu cầu lên mic; chủ live có thể đồng ý hoặc từ chối, đồng thời quản lý quyền mic trực tiếp.
+- [x] Hiển thị lượt tim và số người tham gia live ở sảnh; dùng LiveKit để lấy số người hiện tại.
+- [x] Thêm thông báo cá nhân realtime khi có follow, tim hoặc bình luận bài viết; hỗ trợ đánh dấu đã đọc.
+- [x] Giảm truy vấn lặp ở sảnh/trang cá nhân và tạm dừng làm mới danh sách khi tab bị ẩn.
+- [x] Tối ưu ảnh public từ Supabase Storage, cô lập đồng hồ live khỏi component lớn và chỉ tải 100 tin chat mới nhất.
 - [x] Giữ kết nối LiveKit trong root layout khi thu nhỏ live, điều hướng qua sảnh/profile và quay lại bằng mini-player.
 - [x] Mở rộng admin account management: tìm theo tên/@username/ID, xem hồ sơ, khóa/mở khóa và xóa tài khoản.
 
@@ -47,14 +53,17 @@
 - [ ] Chưa chạy bản cập nhật supabase/schemas/07_room_features.sql để tạo quyền quản lý, cấm chat và thông báo phòng.
 - [ ] Chưa thử chat, cấm chat, kick, phân quyền quản lý và thông báo realtime bằng nhiều người dùng.
 - [ ] Chưa xác nhận đăng nhập trang `/admin` với cấu hình môi trường thật.
-- [ ] Giai đoạn 5 xin mic vẫn để sau.
-- [ ] Reactions và quà ảo vẫn chưa triển khai.
+- [ ] Chưa thử yêu cầu/duyệt mic với nhiều tài khoản LiveKit thực tế.
+- [ ] Reactions chưa triển khai.
+- [ ] Chưa chạy `supabase/schemas/09_profile_notifications.sql`, `10_room_mic_requests.sql` và xác nhận luồng thông báo/quà/yêu cầu mic trên Supabase.
+- [ ] Chưa kiểm tra số người live trên sảnh với nhiều người dùng LiveKit thực tế.
 
 ## Bước tiếp theo
-1. Chạy `supabase/schemas/04_media.sql`, `06_chat.sql`, bản cập nhật `07_room_features.sql` và `08_profiles_gifts.sql` theo thứ tự trong Supabase SQL Editor.
-2. Thử chat, cấm/gỡ cấm chat, kick, bổ nhiệm/gỡ quản lý và kiểm tra thông báo trên nhiều phiên người dùng.
-3. Cấu hình credential admin, `ADMIN_SESSION_SECRET` và các khóa dịch vụ phía server; thử đăng nhập `/admin`.
-4. Sau khi xác nhận các luồng hiện tại, tiếp tục reactions/quà ảo hoặc Giai đoạn 5 xin mic theo thứ tự đã chốt.
+1. Chạy `supabase/schemas/09_profile_notifications.sql` và `10_room_mic_requests.sql` theo đúng thứ tự trong Supabase SQL Editor.
+2. Thử gửi quà cho chủ live, yêu cầu/duyệt mic và thông báo follow, tim, bình luận trên nhiều phiên người dùng.
+3. Thử sảnh với nhiều người nghe LiveKit và xác nhận số người/tim phòng.
+4. Cấu hình credential admin, `ADMIN_SESSION_SECRET` và các khóa dịch vụ phía server; thử đăng nhập `/admin`.
+5. Sau khi xác nhận các luồng hiện tại, cân nhắc triển khai reactions.
 
 ## Quyết định đã chốt
 - Dùng npm và thư mục src/ cho mã ứng dụng.
@@ -71,6 +80,12 @@
 - Deploy: Vercel (cấu hình biến môi trường tại Vercel khi đến giai đoạn deploy)
 
 ## Nhật ký
+### 2026-12-10 (quà, thông báo và hiệu năng)
+- Chuyển quà thành một thao tác trong live, chỉ người nghe gửi được cho chủ phòng; thêm RLS giới hạn recipient.
+- Thêm thông báo cá nhân realtime cho follow, like và comment; hỗ trợ xem và đánh dấu đã đọc.
+- Sảnh hiển thị số người tham gia từ LiveKit; giảm truy vấn like lặp và dừng polling khi tab ẩn.
+- Chưa chạy schema 09 trên Supabase hoặc xác nhận hoạt động với nhiều tài khoản/room.
+
 ### 2026-12-07 (quản trị và quản lý phòng)
 - Thêm trang `/admin`, các API quản trị và xác thực phiên admin phía server; mặc định local không được dùng ở production.
 - Thêm quyền chủ phòng bổ nhiệm quản lý; quản lý được cấm chat/kick nhưng không thể tác động chủ phòng.

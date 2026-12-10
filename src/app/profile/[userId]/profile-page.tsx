@@ -4,6 +4,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase/client";
+import { HomeIcon, RadioIcon } from "@/components/icons";
+import MobileAppNav from "@/components/mobile-app-nav";
+import NotificationsCenter from "@/components/notifications-center";
 
 type Profile = {
   id: string;
@@ -119,7 +122,6 @@ export default function ProfilePage({ userId }: { userId: string }) {
       if (active) {
         const [
           { data: postData },
-          { data: likeData },
           { count: followers },
           { count: following },
           { data: selfFollow },
@@ -131,10 +133,6 @@ export default function ProfilePage({ userId }: { userId: string }) {
             .eq("user_id", userId)
             .order("created_at", { ascending: false })
             .limit(50),
-          supabase
-            .from("profile_post_likes")
-            .select("post_id")
-            .eq("user_id", sessionData.session?.user.id || "__none__"),
           supabase
             .from("profile_follows")
             .select("follower_id", { count: "exact", head: true })
@@ -156,6 +154,14 @@ export default function ProfilePage({ userId }: { userId: string }) {
             .eq("following_id", sessionData.session?.user.id || "__none__")
             .maybeSingle(),
         ]);
+        const postIds = (postData ?? []).map((post) => post.id);
+        const { data: likeData } = postIds.length && sessionData.session?.user.id
+          ? await supabase
+              .from("profile_post_likes")
+              .select("post_id")
+              .eq("user_id", sessionData.session.user.id)
+              .in("post_id", postIds)
+          : { data: [] };
         if (active) {
           setPosts((postData || []) as ProfilePost[]);
           setLikedPostIds(new Set((likeData || []).map((like) => like.post_id)));
@@ -355,7 +361,11 @@ export default function ProfilePage({ userId }: { userId: string }) {
     const path = `${userId}/${bucket === "avatars" ? "avatar" : "cover"}.${extension}`;
     const { error: uploadError } = await supabase.storage
       .from(bucket)
-      .upload(path, file, { upsert: true, contentType: file.type });
+      .upload(path, file, {
+        upsert: true,
+        contentType: file.type,
+        cacheControl: "60",
+      });
     if (uploadError) throw uploadError;
     return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
   }
@@ -642,76 +652,123 @@ export default function ProfilePage({ userId }: { userId: string }) {
 
   return (
     <main className="profile-social-shell">
-      <header className="profile-social-head">
-        <Link className="profile-social-logo" href="/" aria-label="Về trang chủ">muahe2018</Link>
-        <nav aria-label="Tài khoản">
-          <span aria-hidden="true">🎁</span>
-          <span aria-hidden="true">☰</span>
-        </nav>
+      <header className="studio-topbar profile-page-topbar">
+        <div className="studio-topbar-inner profile-page-topbar-inner">
+          <Link className="studio-brand-row" href="/" aria-label="muahe2018 - Trang chủ">
+            <span className="studio-brand-badge" aria-hidden="true">
+              <RadioIcon width={17} height={17} />
+            </span>
+            <span className="studio-brand-name">muahe2018</span>
+          </Link>
+          <Link className="profile-home-link" href="/">
+            <HomeIcon width={17} height={17} />
+            <span>Về sảnh live</span>
+          </Link>
+          {isOwner && (
+            <button className="profile-edit-shortcut" type="button" onClick={() => setShowEdit(true)}>
+              Chỉnh sửa hồ sơ
+            </button>
+          )}
+          {currentUserId && <NotificationsCenter userId={currentUserId} />}
+          <Link className="studio-user-chip profile-topbar-user" href={`/profile/${userId}`}>
+            {avatarUrl ? (
+              <Image
+                className="studio-user-avatar"
+                src={avatarUrl}
+                alt=""
+                width={32}
+                height={32}
+                unoptimized={avatarUrl.startsWith("blob:")}
+              />
+            ) : (
+              <span className="studio-user-avatar is-emoji" aria-hidden="true">{avatar}</span>
+            )}
+            <span className="studio-user-name">{profile.display_name}</span>
+          </Link>
+        </div>
       </header>
 
       <section className="profile-social-content">
-        {coverUrl && (
-          <div className="profile-social-cover">
-            <Image src={coverUrl} alt="" fill unoptimized />
-          </div>
-        )}
-        <div className="profile-social-identity">
-          {avatarUrl ? (
-            <Image className="profile-social-avatar" src={avatarUrl} alt={profile.display_name} width={100} height={100} unoptimized />
+        <div className={`profile-social-cover${coverUrl ? "" : " is-empty"}`}>
+          {coverUrl ? (
+            <Image
+              src={coverUrl}
+              alt=""
+              fill
+              sizes="(max-width: 768px) 100vw, 1200px"
+              unoptimized={coverUrl.startsWith("blob:")}
+            />
           ) : (
-            <span className="profile-social-avatar profile-social-avatar-emoji">{avatar}</span>
+            <span className="profile-cover-caption" aria-hidden="true">Một góc nhỏ của bạn</span>
           )}
-          <div className="profile-social-name">
-            <h1>{profile.display_name}</h1>
-            <span>@{profile.username}</span>
+          <span className="profile-cover-label">TRANG CÁ NHÂN</span>
+        </div>
+        <div className="profile-social-details">
+          <div className="profile-social-identity">
+            {avatarUrl ? (
+              <Image
+                className="profile-social-avatar"
+                src={avatarUrl}
+                alt={profile.display_name}
+                width={100}
+                height={100}
+                unoptimized={avatarUrl.startsWith("blob:")}
+              />
+            ) : (
+              <span className="profile-social-avatar profile-social-avatar-emoji">{avatar}</span>
+            )}
+            <div className="profile-social-name">
+              <h1>{profile.display_name}</h1>
+              <span>@{profile.username}</span>
+            </div>
           </div>
-        </div>
-        <p className="profile-social-bio">{profile.bio || "Chưa có giới thiệu."}</p>
-        <p className="profile-social-id">ID: {profile.id}</p>
-        <div className="profile-social-stats">
-          <button type="button" onClick={() => void openFollowSheet("followers")}><strong>{followerCount}</strong><span>Người theo dõi</span></button>
-          <button type="button" onClick={() => void openFollowSheet("following")}><strong>{followingCount}</strong><span>Đang theo dõi</span></button>
-        </div>
-        <div className="profile-social-actions">
-          {isOwner ? (
-            <>
-              <button type="button" onClick={() => setShowEdit(true)}>Chỉnh sửa hồ sơ</button>
-              <button type="button" onClick={() => setShowPostComposer(true)}>Đăng bài</button>
-            </>
-          ) : (
-            <>
-              <button
-                className={isFollowing ? "is-following" : ""}
-                type="button"
-                disabled={followLoading}
-                onClick={() => void handleToggleFollow()}
-              >
-                {followLoading
-                  ? "Đang lưu…"
-                  : isFollowing
-                    ? isFollowedByProfile ? "Bạn bè · Bỏ theo dõi" : "Đang theo dõi"
-                    : isFollowedByProfile ? "Theo dõi lại" : "Theo dõi"}
-              </button>
-              <button type="button">Nhắn tin</button>
-            </>
-          )}
+          <div className="profile-social-summary">
+            <p className="profile-social-bio">{profile.bio || "Chưa có giới thiệu."}</p>
+            <div className="profile-social-stats">
+              <button type="button" onClick={() => void openFollowSheet("followers")}><strong>{followerCount}</strong><span>Người theo dõi</span></button>
+              <button type="button" onClick={() => void openFollowSheet("following")}><strong>{followingCount}</strong><span>Đang theo dõi</span></button>
+            </div>
+          </div>
+          <div className="profile-social-actions">
+            {isOwner ? (
+              <>
+                <button type="button" onClick={() => setShowEdit(true)}>Chỉnh sửa hồ sơ</button>
+                <button type="button" onClick={() => setShowPostComposer(true)}>Đăng bài</button>
+              </>
+            ) : (
+              <>
+                <button
+                  className={isFollowing ? "is-following" : ""}
+                  type="button"
+                  disabled={followLoading}
+                  onClick={() => void handleToggleFollow()}
+                >
+                  {followLoading
+                    ? "Đang lưu…"
+                    : isFollowing
+                      ? isFollowedByProfile ? "Bạn bè · Bỏ theo dõi" : "Đang theo dõi"
+                      : isFollowedByProfile ? "Theo dõi lại" : "Theo dõi"}
+                </button>
+                <button type="button">Nhắn tin</button>
+              </>
+            )}
+          </div>
         </div>
       </section>
 
       <section className="profile-social-feed" aria-label="Bài đăng">
         <div className="profile-social-feed-head">
-          <strong>Bài đăng của bạn</strong>
+          <strong>{isOwner ? "Bài đăng của bạn" : `Bài đăng của ${profile.display_name}`}</strong>
           <span>Toàn bộ</span>
         </div>
         {posts.length === 0 ? (
           <div className="profile-social-empty">Chưa có bài đăng nào.</div>
         ) : (
           posts.map((post) => (
-            <article className="profile-social-post" key={post.id}>
+            <article className="profile-social-post" id={`post-${post.id}`} key={post.id}>
               <div className="profile-social-post-head">
                 {avatarUrl ? (
-                  <Image src={avatarUrl} alt="" width={42} height={42} unoptimized />
+                  <Image src={avatarUrl} alt="" width={42} height={42} />
                 ) : (
                   <span>{avatar}</span>
                 )}
@@ -728,7 +785,6 @@ export default function ProfilePage({ userId }: { userId: string }) {
                   alt="Ảnh bài đăng"
                   width={640}
                   height={480}
-                  unoptimized
                 />
               )}
               <div className="profile-social-post-actions">
@@ -755,13 +811,12 @@ export default function ProfilePage({ userId }: { userId: string }) {
         )}
       </section>
 
-      <nav className="studio-mobile-nav profile-social-nav" aria-label="Điều hướng">
-        <Link className="studio-mobile-tab" href="/"><span aria-hidden="true">⌂</span><span>Sảnh</span></Link>
-        {isOwner ? (
-          <button className="studio-mobile-fab" type="button" onClick={() => setShowPostComposer(true)} aria-label="Đăng bài">+</button>
-        ) : null}
-        <Link className="studio-mobile-tab is-active" href={`/profile/${userId}`}><span aria-hidden="true">●</span><span>Cá nhân</span></Link>
-      </nav>
+      <MobileAppNav
+        active="profile"
+        profileHref={`/profile/${userId}`}
+        onAction={isOwner ? () => setShowPostComposer(true) : undefined}
+        actionLabel="Đăng bài"
+      />
 
       {commentPost && (
         <div
@@ -787,7 +842,7 @@ export default function ProfilePage({ userId }: { userId: string }) {
                   return (
                     <article className="profile-comment-row" key={comment.id}>
                       {sender?.avatar_url ? (
-                        <Image src={sender.avatar_url} alt="" width={38} height={38} unoptimized />
+                        <Image src={sender.avatar_url} alt="" width={38} height={38} />
                       ) : (
                         <span className="profile-comment-avatar">{sender?.avatar || "🎧"}</span>
                       )}
@@ -855,7 +910,7 @@ export default function ProfilePage({ userId }: { userId: string }) {
                 followProfiles.map((item) => (
                   <Link className="profile-follow-row" href={`/profile/${item.id}`} key={item.id} onClick={() => setFollowSheet(null)}>
                     {item.avatar_url ? (
-                      <Image src={item.avatar_url} alt="" width={48} height={48} unoptimized />
+                      <Image src={item.avatar_url} alt="" width={48} height={48} />
                     ) : (
                       <span className="profile-follow-avatar-emoji">{item.avatar || "🎧"}</span>
                     )}
@@ -882,7 +937,13 @@ export default function ProfilePage({ userId }: { userId: string }) {
             <form className="profile-edit-form" onSubmit={saveProfile}>
               <div className="profile-edit-cover-picker">
                 {coverUrl ? (
-                  <Image src={coverUrl} alt="Ảnh bìa" fill unoptimized />
+                  <Image
+                    src={coverUrl}
+                    alt="Ảnh bìa"
+                    fill
+                    sizes="(max-width: 700px) 100vw, 680px"
+                    unoptimized={coverUrl.startsWith("blob:")}
+                  />
                 ) : (
                   <span>Ảnh bìa</span>
                 )}
@@ -892,7 +953,13 @@ export default function ProfilePage({ userId }: { userId: string }) {
               <div className="profile-edit-avatar-row">
                 <div className="profile-edit-avatar-preview">
                   {avatarUrl ? (
-                    <Image src={avatarUrl} alt="Ảnh đại diện" fill unoptimized />
+                    <Image
+                      src={avatarUrl}
+                      alt="Ảnh đại diện"
+                      fill
+                      sizes="96px"
+                      unoptimized={avatarUrl.startsWith("blob:")}
+                    />
                   ) : (
                     <span>{avatar}</span>
                   )}

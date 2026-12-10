@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { getSupabaseClient } from "@/lib/supabase/client";
@@ -8,14 +8,16 @@ import {
   CloseIcon,
   HeadphonesIcon,
   HeartIcon,
-  HomeIcon,
   ImageIcon,
   LogOutIcon,
   PlusIcon,
   RadioIcon,
   RefreshIcon,
   SearchIcon,
+  UsersIcon,
 } from "@/components/icons";
+import MobileAppNav from "@/components/mobile-app-nav";
+import NotificationsCenter from "@/components/notifications-center";
 
 type Room = {
   id: string;
@@ -25,6 +27,7 @@ type Room = {
   cover_url?: string | null;
   created_at: string;
   like_count: number;
+  participant_count: number | null;
 };
 
 type SearchProfile = {
@@ -66,6 +69,8 @@ export default function RoomLobby({
   const [userResults, setUserResults] = useState<SearchProfile[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [userSearchError, setUserSearchError] = useState("");
+  const loadingRoomsRef = useRef(false);
+  const likedRoomIdsFetchedRef = useRef(new Set<string>());
 
   const filteredRooms = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -77,40 +82,103 @@ export default function RoomLobby({
 
   const loadRooms = useCallback(async (manual = false) => {
     const supabase = getSupabaseClient();
-    if (!supabase) return;
-
-    if (manual) setRefreshing(true);
-    const { data, error: loadError } = await supabase
-      .from("rooms")
-      .select("id, host_id, title, description, cover_url, created_at, like_count")
-      .eq("is_live", true)
-      .order("created_at", { ascending: false });
-
-    if (loadError) {
-      console.error("Room list failed:", loadError);
-      setError(
-        loadError.code === "42P01" || loadError.code === "42501" || loadError.code === "42703"
-          ? "Chưa cấu hình đầy đủ phòng live. Hãy chạy supabase/schemas/03_rooms.sql và 07_room_features.sql trong Supabase SQL Editor."
-          : "Chưa tải được danh sách phòng. Hãy thử tải lại trang.",
-      );
-    } else {
-      setRooms(data ?? []);
-      const { data: likes, error: likesError } = data?.length
-        ? await supabase
-            .from("room_likes")
-            .select("room_id")
-            .eq("user_id", userId)
-            .in("room_id", data.map((room) => room.id))
-        : { data: [], error: null };
-      setLikedRoomIds(new Set((likes ?? []).map((like) => like.room_id)));
-      setError(
-        likesError
-          ? "Chưa bật chức năng tim phòng. Hãy chạy supabase/schemas/07_room_features.sql."
-          : "",
-      );
+    if (!supabase) {
+      setError("Thiếu cấu hình Supabase.");
+      setLoading(false);
+      setRefreshing(false);
+      return;
     }
-    setLoading(false);
-    setRefreshing(false);
+    if (loadingRoomsRef.current) return;
+
+    loadingRoomsRef.current = true;
+    if (manual) setRefreshing(true);
+    try {
+      const { data, error: loadError } = await supabase
+        .from("rooms")
+        .select("id, host_id, title, description, cover_url, created_at, like_count")
+        .eq("is_live", true)
+        .order("created_at", { ascending: false });
+
+      if (loadError) {
+        console.error("Room list failed:", loadError);
+        setError(
+          loadError.code === "42P01" || loadError.code === "42501" || loadError.code === "42703"
+            ? "Chưa cấu hình đầy đủ phòng live. Hãy chạy supabase/schemas/03_rooms.sql và 07_room_features.sql trong Supabase SQL Editor."
+            : "Chưa tải được danh sách phòng. Hãy thử tải lại trang.",
+        );
+        return;
+      }
+
+      const liveRooms = data ?? [];
+      setRooms((current) =>
+        liveRooms.map((room) => ({
+          ...room,
+          participant_count: current.find((item) => item.id === room.id)?.participant_count ?? null,
+        })),
+      );
+      if (liveRooms.length === 0) {
+        setError("");
+        return;
+      }
+
+      const roomIds = liveRooms.map((room) => room.id);
+      const roomIdsNeedingLikes = roomIds.filter((roomId) => !likedRoomIdsFetchedRef.current.has(roomId));
+      const [likeResult, sessionResult] = await Promise.all([
+        roomIdsNeedingLikes.length
+          ? supabase
+              .from("room_likes")
+              .select("room_id")
+              .eq("user_id", userId)
+              .in("room_id", roomIdsNeedingLikes)
+          : Promise.resolve({ data: [], error: null }),
+        supabase.auth.getSession(),
+      ]);
+
+      let nextError = "";
+      if (likeResult.error) {
+        nextError = "Chưa bật chức năng tim phòng. Hãy chạy supabase/schemas/07_room_features.sql.";
+      } else if (roomIdsNeedingLikes.length > 0) {
+        setLikedRoomIds((current) => new Set([
+          ...current,
+          ...(likeResult.data ?? []).map((like) => like.room_id),
+        ]));
+        roomIdsNeedingLikes.forEach((roomId) => likedRoomIdsFetchedRef.current.add(roomId));
+      }
+
+      const accessToken = sessionResult.data.session?.access_token;
+      if (!sessionResult.error && accessToken) {
+        const statsResponse = await fetch("/api/livekit/room-stats", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ roomIds }),
+        });
+        if (statsResponse.ok) {
+          const stats = await statsResponse.json() as { counts?: Record<string, number> };
+          setRooms((current) =>
+            current.map((room) => ({
+              ...room,
+              participant_count: stats.counts?.[room.id] ?? 0,
+            })),
+          );
+        } else {
+          console.error("Room participant counts failed:", await statsResponse.text());
+          nextError ||= "Chưa tải được số người đang nghe live.";
+        }
+      } else {
+        nextError ||= "Không xác thực được để tải số người đang nghe live.";
+      }
+      setError(nextError);
+    } catch (caughtError) {
+      console.error("Room list refresh failed:", caughtError);
+      setError("Chưa tải được danh sách phòng. Hãy thử tải lại trang.");
+    } finally {
+      loadingRoomsRef.current = false;
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, [userId]);
 
   useEffect(() => {
@@ -214,15 +282,17 @@ export default function RoomLobby({
   useEffect(() => {
     let active = true;
     const refreshRooms = async () => {
-      if (!active) return;
+      if (!active || document.visibilityState !== "visible") return;
       await loadRooms(false);
     };
 
     void refreshRooms();
-    const timer = window.setInterval(() => void refreshRooms(), 15000);
+    const timer = window.setInterval(() => void refreshRooms(), 30000);
+    document.addEventListener("visibilitychange", refreshRooms);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshRooms);
     };
   }, [loadRooms]);
 
@@ -280,7 +350,11 @@ export default function RoomLobby({
       const path = `${room.id}/cover.${extension}`;
       const { error: uploadError } = await supabase.storage
         .from("room-covers")
-        .upload(path, coverFile, { upsert: true, contentType: coverFile.type });
+        .upload(path, coverFile, {
+          upsert: true,
+          contentType: coverFile.type,
+          cacheControl: "60",
+        });
 
       if (uploadError) {
         console.error("Room cover upload failed:", uploadError);
@@ -373,7 +447,7 @@ export default function RoomLobby({
                       onClick={() => setSearch("")}
                     >
                       {item.avatar_url ? (
-                        <Image src={item.avatar_url} alt="" width={38} height={38} unoptimized />
+                        <Image src={item.avatar_url} alt="" width={38} height={38} />
                       ) : (
                         <span>{item.avatar || "🎧"}</span>
                       )}
@@ -397,6 +471,7 @@ export default function RoomLobby({
               <PlusIcon width={15} height={15} />
               <span>Mở phòng</span>
             </button>
+            <NotificationsCenter userId={userId} />
 
             <div className="studio-user-chip">
               <Link className="studio-profile-link" href={`/profile/${userId}`} title="Mở trang cá nhân">
@@ -407,7 +482,6 @@ export default function RoomLobby({
                   alt={displayName}
                   width={32}
                   height={32}
-                  unoptimized
                 />
               ) : (
                 <span className="studio-user-avatar is-emoji" aria-hidden="true">
@@ -496,12 +570,16 @@ export default function RoomLobby({
                   <Link className="studio-room-cover-link" href={`/room/${room.id}`}>
                     <div
                       className="studio-room-cover"
-                      style={
-                        room.cover_url
-                          ? { backgroundImage: `url("${room.cover_url}")` }
-                          : undefined
-                      }
                     >
+                      {room.cover_url && (
+                        <Image
+                          className="studio-room-cover-image"
+                          src={room.cover_url}
+                          alt=""
+                          fill
+                          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                        />
+                      )}
                       {!room.cover_url && (
                         <span className="studio-cover-mark" aria-hidden="true">
                           <RadioIcon width={28} height={28} />
@@ -521,6 +599,14 @@ export default function RoomLobby({
                     <p>{room.description || "Đang trò chuyện trực tiếp."}</p>
 
                     <div className="studio-room-actions">
+                    <span
+                      className="studio-room-listeners"
+                      aria-label={`${room.participant_count ?? "Chưa rõ"} người đang ở trong live`}
+                      title="Số người đang ở trong live"
+                    >
+                      <UsersIcon width={15} height={15} />
+                      <span>{room.participant_count ?? "—"}</span>
+                    </span>
                       {isHost ? (
                         <>
                           <Link className="studio-join-btn" href={`/room/${room.id}`}>
@@ -620,7 +706,7 @@ export default function RoomLobby({
                     alt="Xem trước ảnh nền"
                     width={420}
                     height={150}
-                    unoptimized
+                    unoptimized={coverPreview.startsWith("blob:")}
                   />
                 ) : (
                   <div className="studio-cover-placeholder">
@@ -648,33 +734,16 @@ export default function RoomLobby({
         </div>
       )}
 
-      <nav className="studio-mobile-nav" aria-label="Điều hướng">
-        <button
-          className="studio-mobile-tab is-active"
-          onClick={() => {
-            window.scrollTo({ top: 0, behavior: "smooth" });
-            void loadRooms(true);
-          }}
-          type="button"
-        >
-          <HomeIcon width={19} height={19} />
-          <span>Sảnh</span>
-        </button>
-
-        <button
-          className="studio-mobile-fab"
-          onClick={() => setShowCreateRoom(true)}
-          type="button"
-          aria-label="Mở phòng live"
-        >
-          <PlusIcon width={22} height={22} />
-        </button>
-
-        <Link className="studio-mobile-tab" href={`/profile/${userId}`}>
-          <span aria-hidden="true">●</span>
-          <span>Cá nhân</span>
-        </Link>
-      </nav>
+      <MobileAppNav
+        active="lobby"
+        profileHref={`/profile/${userId}`}
+        onHomeClick={() => {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          void loadRooms(true);
+        }}
+        onAction={() => setShowCreateRoom(true)}
+        actionLabel="Mở phòng live"
+      />
     </main>
   );
 }

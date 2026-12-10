@@ -608,12 +608,16 @@ export default function AdminDashboard() {
                   <article className="admin-row-card" key={room.id}>
                     <div
                       className="admin-room-thumb"
-                      style={
-                        room.cover_url
-                          ? { backgroundImage: `url("${room.cover_url}")` }
-                          : undefined
-                      }
                     >
+                      {room.cover_url && (
+                        <Image
+                          className="admin-room-thumb-image"
+                          src={room.cover_url}
+                          alt=""
+                          fill
+                          sizes="68px"
+                        />
+                      )}
                       {!room.cover_url && <RadioIcon width={18} height={18} />}
                     </div>
 
@@ -701,7 +705,6 @@ export default function AdminDashboard() {
                         alt={user.display_name}
                         width={42}
                         height={42}
-                        unoptimized
                       />
                     ) : (
                       <span className="admin-user-avatar is-emoji" aria-hidden="true">
@@ -841,7 +844,6 @@ export default function AdminDashboard() {
                         alt={sender.display_name}
                         width={42}
                         height={42}
-                        unoptimized
                       />
                     ) : (
                       <span className="admin-user-avatar is-emoji" aria-hidden="true">

@@ -181,7 +181,9 @@ export default function ProfileSetup() {
       const authError = caughtError as { code?: string; message?: string; status?: number };
       const message = authError.message?.toLowerCase() || "";
 
-      if (message.includes("email rate limit exceeded") || authError.status === 429) {
+      if (authError.code === "invalid_credentials" || message.includes("invalid login credentials")) {
+        setError("Email hoặc mật khẩu không đúng, hoặc tài khoản chưa được đăng ký trong Supabase.");
+      } else if (message.includes("email rate limit exceeded") || authError.status === 429) {
         setError("Supabase đang giới hạn gửi email đăng ký tạm thời. Đợi vài phút rồi thử lại hoặc dùng tính năng Chơi thử không tài khoản.");
       } else if (message.includes("anonymous") || message.includes("anonymous provider")) {
         setError("Anonymous Sign-Ins chưa được bật. Bật Authentication → Providers → Anonymous trong Supabase.");
@@ -263,7 +265,11 @@ export default function ProfileSetup() {
     const path = `${userId}/avatar.${extension}`;
     const { error: uploadError } = await supabase.storage
       .from("avatars")
-      .upload(path, avatarFile, { upsert: true, contentType: avatarFile.type });
+      .upload(path, avatarFile, {
+        upsert: true,
+        contentType: avatarFile.type,
+        cacheControl: "60",
+      });
     if (uploadError) throw uploadError;
 
     const { data } = supabase.storage.from("avatars").getPublicUrl(path);
@@ -364,7 +370,7 @@ export default function ProfileSetup() {
                       alt="Ảnh đại diện"
                       width={56}
                       height={56}
-                      unoptimized
+                      unoptimized={avatarUrl.startsWith("blob:")}
                     />
                   ) : (
                     <span aria-hidden="true">{avatar}</span>

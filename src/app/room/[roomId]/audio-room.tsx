@@ -10,6 +10,7 @@ import {
   StartAudio,
   TrackToggle,
   useParticipants,
+  useLocalParticipantPermissions,
   useRoomContext,
 } from "@livekit/components-react";
 import "@livekit/components-styles";
@@ -21,8 +22,9 @@ import {
   ChevronDownIcon,
   ClockIcon,
   CloseIcon,
-  HeadphonesIcon,
+  GiftIcon,
   HeartIcon,
+  MicrophoneIcon,
   MenuIcon,
   RadioIcon,
   UsersIcon,
@@ -74,6 +76,14 @@ type FloatingHeart = {
   sway: number;
 };
 
+type RoomMicRequest = {
+  id: number;
+  room_id: string;
+  user_id: string;
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+};
+
 function parseMetadata(raw?: string): ParticipantMeta {
   if (!raw) return {};
   try {
@@ -81,6 +91,17 @@ function parseMetadata(raw?: string): ParticipantMeta {
   } catch {
     return {};
   }
+}
+
+function hasMicrophonePermission(permissions?: {
+  canPublish?: boolean;
+  canPublishSources?: readonly unknown[];
+}) {
+  return Boolean(
+    permissions?.canPublish &&
+      (!permissions.canPublishSources?.length ||
+        permissions.canPublishSources.includes(Track.Source.Microphone)),
+  );
 }
 
 function formatElapsed(createdAt: string, nowMs: number): string {
@@ -92,6 +113,19 @@ function formatElapsed(createdAt: string, nowMs: number): string {
   const mm = String(minutes).padStart(2, "0");
   const ss = String(seconds).padStart(2, "0");
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function RoomElapsed({ createdAt }: { createdAt: string }) {
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const updateTime = () => setNowMs(Date.now());
+    updateTime();
+    const timer = window.setInterval(updateTime, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return <>{nowMs === null ? "00:00" : formatElapsed(createdAt, nowMs)}</>;
 }
 
 function AvatarCircle({
@@ -113,7 +147,6 @@ function AvatarCircle({
         alt={alt}
         width={48}
         height={48}
-        unoptimized
       />
     );
   }
@@ -144,8 +177,9 @@ function SpoonRoomStage({
   const router = useRouter();
   const { minimized, setMinimized, clearRoom } = useLiveRoomControls();
   const lkRoom = useRoomContext();
-  const participants = useParticipants();
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const participants = useParticipants({ updateOnlyOn: [RoomEvent.ParticipantPermissionsChanged] });
+  const localPermissions = useLocalParticipantPermissions();
+  const localCanPublishMicrophone = hasMicrophonePermission(localPermissions);
   const [showMembers, setShowMembers] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [likeCount, setLikeCount] = useState(room.likeCount);
@@ -157,8 +191,15 @@ function SpoonRoomStage({
   const [moderatorIds, setModeratorIds] = useState<string[]>([]);
   const [moderatingUserId, setModeratingUserId] = useState("");
   const [moderationError, setModerationError] = useState("");
-  const [giftTargetId, setGiftTargetId] = useState("");
+  const [micRequests, setMicRequests] = useState<RoomMicRequest[]>([]);
+  const [myMicRequestPending, setMyMicRequestPending] = useState(false);
+  const [micRequestSubmitting, setMicRequestSubmitting] = useState(false);
+  const [resolvingMicRequestId, setResolvingMicRequestId] = useState<number | null>(null);
+  const [micRequestFeedback, setMicRequestFeedback] = useState("");
+  const [micRequestError, setMicRequestError] = useState("");
+  const [giftPickerOpen, setGiftPickerOpen] = useState(false);
   const [giftSending, setGiftSending] = useState("");
+  const [giftError, setGiftError] = useState("");
   const [giftBursts, setGiftBursts] = useState<Array<{ id: number; emoji: string }>>([]);
   const [profilePreview, setProfilePreview] = useState<ProfilePreview | null>(null);
   const [profilePreviewLoading, setProfilePreviewLoading] = useState(false);
@@ -167,9 +208,11 @@ function SpoonRoomStage({
   const noticeCounterRef = useRef(0);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (room.isHost || localCanPublishMicrophone || !lkRoom.localParticipant.isMicrophoneEnabled) return;
+    void lkRoom.localParticipant.setMicrophoneEnabled(false).catch((error: unknown) => {
+      console.error("Failed to disable microphone after permission was revoked:", error);
+    });
+  }, [lkRoom, localCanPublishMicrophone, room.isHost]);
 
   useEffect(() => {
     if (!lkRoom) return;
@@ -321,6 +364,101 @@ function SpoonRoomStage({
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
+    let active = true;
+    function handleMicRequestChange(request: RoomMicRequest) {
+      if (!request || typeof request.id !== "number") return;
+      if (room.isHost) {
+        setMicRequests((current) => {
+          if (request.status !== "pending") {
+            return current.filter((item) => item.id !== request.id);
+          }
+          const next = new Map(current.map((item) => [item.id, item]));
+          next.set(request.id, request);
+          return [...next.values()].sort(
+            (left, right) =>
+              new Date(left.created_at).getTime() - new Date(right.created_at).getTime(),
+          );
+        });
+      }
+      if (request.user_id === userId) {
+        setMyMicRequestPending(request.status === "pending");
+        if (request.status === "pending") {
+          setMicRequestFeedback("Đã gửi yêu cầu, đang chờ chủ phòng.");
+          setMicRequestError("");
+        } else if (request.status === "approved") {
+          setMicRequestFeedback("Chủ phòng đã đồng ý. Bạn có thể bật mic.");
+        } else {
+          setMicRequestFeedback("Chủ phòng đã từ chối yêu cầu.");
+        }
+      }
+    }
+
+    const channel = supabase
+      .channel(`room-mic-requests:${roomId}:${userId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "room_mic_requests", filter: `room_id=eq.${roomId}` },
+        (payload) => handleMicRequestChange(payload.new as RoomMicRequest),
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "room_mic_requests", filter: `room_id=eq.${roomId}` },
+        (payload) => handleMicRequestChange(payload.new as RoomMicRequest),
+      )
+      .subscribe();
+
+    void (async () => {
+      if (room.isHost) {
+        const { data, error } = await supabase
+          .from("room_mic_requests")
+          .select("id, room_id, user_id, status, created_at")
+          .eq("room_id", roomId)
+          .eq("status", "pending")
+          .order("created_at", { ascending: true });
+        if (!active) return;
+        if (error) {
+          console.error("Failed to load pending microphone requests:", error);
+          setMicRequestError("Chạy supabase/schemas/10_room_mic_requests.sql để bật yêu cầu lên mic.");
+          return;
+        }
+        setMicRequests((current) => {
+          const next = new Map(
+            ((data ?? []) as RoomMicRequest[]).map((request) => [request.id, request]),
+          );
+          current.forEach((request) => {
+            if (request.status === "pending") next.set(request.id, request);
+            else next.delete(request.id);
+          });
+          return [...next.values()];
+        });
+      } else {
+        const { data, error } = await supabase
+          .from("room_mic_requests")
+          .select("id")
+          .eq("room_id", roomId)
+          .eq("user_id", userId)
+          .eq("status", "pending")
+          .maybeSingle();
+        if (!active) return;
+        if (error) {
+          console.error("Failed to load microphone request status:", error);
+          setMicRequestError("Chạy supabase/schemas/10_room_mic_requests.sql để bật yêu cầu lên mic.");
+          return;
+        }
+        setMyMicRequestPending(Boolean(data));
+      }
+    })();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [roomId, room.isHost, userId]);
+
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
     const giftEmojis: Record<string, string> = {
       rose: "🌹",
       coffee: "☕",
@@ -451,17 +589,25 @@ function SpoonRoomStage({
         identity: participant.identity,
         name: participant.name || "Người nghe",
         isSpeaking: participant.isSpeaking,
+        canPublishMicrophone:
+          participant.identity === userId
+            ? localCanPublishMicrophone
+            : hasMicrophonePermission(participant.permissions),
         meta: parseMetadata(participant.metadata),
       })),
-    [participants],
+    [participants, localCanPublishMicrophone, userId],
   );
 
   const liveHost = parsedParticipants.find(
     (participant) => participant.meta.isHost || participant.identity === room.hostId,
   );
-  const featuredGuest = parsedParticipants.find(
-    (participant) => !participant.meta.isHost && participant.identity !== room.hostId,
-  );
+  const isGuest = (participant: (typeof parsedParticipants)[number]) =>
+    !participant.meta.isHost && participant.identity !== room.hostId;
+  const featuredGuest =
+    parsedParticipants.find((participant) => isGuest(participant) && participant.isSpeaking) ||
+    parsedParticipants.find(
+      (participant) => isGuest(participant) && participant.canPublishMicrophone,
+    );
 
   const resolvedHostName = liveHost?.name || room.hostName;
   const resolvedHostAvatar = liveHost?.meta.avatar || room.hostAvatar;
@@ -634,6 +780,136 @@ function SpoonRoomStage({
     }
   }
 
+  async function handleToggleMicrophone(targetUserId: string, canPublishMicrophone: boolean) {
+    if (!room.isHost || targetUserId === room.hostId || targetUserId === userId || moderatingUserId) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setModerationError("Chưa kết nối Supabase. Hãy kiểm tra file .env.local.");
+      return;
+    }
+
+    setModeratingUserId(targetUserId);
+    setModerationError("");
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (sessionError || !accessToken) {
+        setModerationError("Phiên đăng nhập hết hạn. Hãy đăng nhập lại.");
+        return;
+      }
+      const response = await fetch("/api/livekit/manage", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          roomId,
+          targetUserId,
+          action: canPublishMicrophone ? "mic_off" : "mic_on",
+        }),
+      });
+      const result = (await response.json()) as { error?: string; warning?: string };
+      if (!response.ok) {
+        setModerationError(result.error || "Không cập nhật được quyền micro.");
+      } else if (result.warning) {
+        setModerationError(result.warning);
+      }
+    } catch {
+      setModerationError("Không kết nối được để cập nhật quyền micro.");
+    } finally {
+      setModeratingUserId("");
+    }
+  }
+
+  async function handleRequestMicrophone() {
+    if (room.isHost || localCanPublishMicrophone || myMicRequestPending || micRequestSubmitting) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setMicRequestError("Chưa kết nối Supabase để gửi yêu cầu lên mic.");
+      return;
+    }
+
+    setMicRequestSubmitting(true);
+    setMicRequestError("");
+    setMicRequestFeedback("");
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (sessionError || !accessToken) {
+        setMicRequestError("Phiên đăng nhập hết hạn. Hãy đăng nhập lại.");
+        return;
+      }
+      const response = await fetch("/api/livekit/manage", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ roomId, targetUserId: userId, action: "request_mic" }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        if (response.status === 409 && result.error?.includes("đang chờ")) {
+          setMyMicRequestPending(true);
+          setMicRequestFeedback("Đã gửi yêu cầu, đang chờ chủ phòng.");
+          return;
+        }
+        setMicRequestError(result.error || "Không gửi được yêu cầu lên mic.");
+        return;
+      }
+      setMyMicRequestPending(true);
+      setMicRequestFeedback("Đã gửi yêu cầu, đang chờ chủ phòng.");
+    } catch {
+      setMicRequestError("Không kết nối được để gửi yêu cầu lên mic.");
+    } finally {
+      setMicRequestSubmitting(false);
+    }
+  }
+
+  async function handleResolveMicRequest(request: RoomMicRequest, approved: boolean) {
+    if (!room.isHost || resolvingMicRequestId !== null) return;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setMicRequestError("Chưa kết nối Supabase để xử lý yêu cầu.");
+      return;
+    }
+
+    setResolvingMicRequestId(request.id);
+    setMicRequestError("");
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (sessionError || !accessToken) {
+        setMicRequestError("Phiên đăng nhập hết hạn. Hãy đăng nhập lại.");
+        return;
+      }
+      const response = await fetch("/api/livekit/manage", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          roomId,
+          targetUserId: request.user_id,
+          requestId: request.id,
+          action: approved ? "approve_mic" : "reject_mic",
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setMicRequestError(result.error || "Không xử lý được yêu cầu lên mic.");
+        return;
+      }
+      setMicRequests((current) => current.filter((item) => item.id !== request.id));
+    } catch {
+      setMicRequestError("Không kết nối được để xử lý yêu cầu lên mic.");
+    } finally {
+      setResolvingMicRequestId(null);
+    }
+  }
+
   async function handleKickParticipant(targetUserId: string) {
     if (!canModerate || targetUserId === room.hostId || targetUserId === userId || moderatingUserId) return;
     const supabase = getSupabaseClient();
@@ -757,27 +1033,35 @@ function SpoonRoomStage({
   }
 
   async function handleSendGift(giftType: "rose" | "coffee" | "star" | "crown") {
-    if (!giftTargetId || giftSending) return;
+    if (room.isHost || !room.hostId || giftSending) return;
     const supabase = getSupabaseClient();
-    if (!supabase) return;
-    setGiftSending(giftType);
-    setModerationError("");
-    const { error: giftError } = await supabase.from("room_gifts").insert({
-      room_id: roomId,
-      sender_id: userId,
-      receiver_id: giftTargetId,
-      gift_type: giftType,
-    });
-    if (giftError) {
-      setModerationError(
-        giftError.code === "42P01"
-          ? "Quà ảo chưa được cấu hình. Chạy supabase/schemas/08_profiles_gifts.sql."
-          : "Không gửi được quà. Hãy thử lại.",
-      );
-    } else {
-      setGiftTargetId("");
+    if (!supabase) {
+      setGiftError("Chưa kết nối Supabase để gửi quà.");
+      return;
     }
-    setGiftSending("");
+    setGiftSending(giftType);
+    setGiftError("");
+    try {
+      const { error: sendError } = await supabase.from("room_gifts").insert({
+        room_id: roomId,
+        sender_id: userId,
+        receiver_id: room.hostId,
+        gift_type: giftType,
+      });
+      if (sendError) {
+        setGiftError(
+          sendError.code === "42P01"
+            ? "Chưa bật quà cho chủ live. Hãy chạy schema 09_profile_notifications.sql."
+            : "Không gửi được quà. Hãy thử lại.",
+        );
+        return;
+      }
+      setGiftPickerOpen(false);
+    } catch {
+      setGiftError("Không kết nối được để gửi quà. Hãy thử lại.");
+    } finally {
+      setGiftSending("");
+    }
   }
 
   async function handleLeaveRoom() {
@@ -818,7 +1102,7 @@ function SpoonRoomStage({
         <section className="spoon-mini-room-card" aria-label="Live đang thu nhỏ">
           <div className="spoon-mini-room-art">
             {room.coverUrl ? (
-              <Image src={room.coverUrl} alt="" fill unoptimized />
+              <Image src={room.coverUrl} alt="" fill sizes="80px" />
             ) : (
               <RadioIcon width={20} height={20} />
             )}
@@ -854,11 +1138,15 @@ function SpoonRoomStage({
   return (
     <main className="spoon-room-shell">
       {room.coverUrl && (
-        <div
-          className="spoon-ambient-backdrop"
-          style={{ backgroundImage: `url("${room.coverUrl}")` }}
-          aria-hidden="true"
-        />
+        <div className="spoon-ambient-backdrop" aria-hidden="true">
+          <Image
+            className="spoon-ambient-backdrop-image"
+            src={room.coverUrl}
+            alt=""
+            fill
+            sizes="100vw"
+          />
+        </div>
       )}
 
       <section className={`spoon-stage${leaving ? " is-leaving" : ""}`} aria-label={room.roomName}>
@@ -869,8 +1157,8 @@ function SpoonRoomStage({
               src={room.coverUrl}
               alt=""
               fill
-              priority
-              unoptimized
+              sizes="100vw"
+              preload
             />
           ) : (
             <div className="spoon-stage-fallback">
@@ -914,10 +1202,17 @@ function SpoonRoomStage({
                 onClick={() => setShowMembers((open) => !open)}
                 type="button"
                 aria-expanded={showMembers}
-                aria-label="Xem người đang trong phòng"
+                aria-label={
+                  room.isHost && micRequests.length > 0
+                    ? `${participants.length} người trong phòng, ${micRequests.length} yêu cầu lên mic`
+                    : "Xem người đang trong phòng"
+                }
               >
                 <UsersIcon width={14} height={14} aria-hidden="true" />
                 <span>{participants.length}</span>
+                {room.isHost && micRequests.length > 0 && (
+                  <span className="spoon-request-count">{micRequests.length}</span>
+                )}
               </button>
               <button
                 className="spoon-minimize-button"
@@ -950,14 +1245,20 @@ function SpoonRoomStage({
             </span>
             <span className="spoon-pill">
               <ClockIcon width={12} height={12} aria-hidden="true" />
-              {formatElapsed(room.createdAt, nowMs)}
+              <RoomElapsed createdAt={room.createdAt} />
             </span>
             <span className="spoon-pill">
               <HeartIcon filled width={12} height={12} aria-hidden="true" />
               {likeCount}
             </span>
             <span className="spoon-pill spoon-pill-role">
-              {room.isHost ? "DJ" : isModerator ? "Quản lý" : "Người nghe"}
+              {room.isHost
+                ? "DJ"
+                : isModerator
+                  ? "Quản lý"
+                  : localCanPublishMicrophone
+                    ? "Được lên mic"
+                    : "Người nghe"}
             </span>
           </div>
         </header>
@@ -965,7 +1266,7 @@ function SpoonRoomStage({
         {featuredGuest && (
           <aside
             className={`spoon-guest-card${featuredGuest.isSpeaking ? " is-speaking" : ""}`}
-            aria-label="Người tham gia nổi bật"
+            aria-label="Người được lên mic"
           >
             <button
               className="spoon-profile-preview-button"
@@ -981,6 +1282,9 @@ function SpoonRoomStage({
               />
             </button>
             <span className="spoon-guest-name">{featuredGuest.name}</span>
+            <span className="spoon-guest-status">
+              {featuredGuest.isSpeaking ? "Đang nói" : "Được lên mic"}
+            </span>
           </aside>
         )}
 
@@ -999,6 +1303,64 @@ function SpoonRoomStage({
               <p className="spoon-member-error" role="alert">
                 {moderationError}
               </p>
+            )}
+            {room.isHost && (
+              <section className="spoon-mic-requests" aria-label="Yêu cầu lên mic">
+                <div className="spoon-mic-requests-head">
+                  <strong>Yêu cầu lên mic</strong>
+                  <span>{micRequests.length}</span>
+                </div>
+                {micRequestError && (
+                  <p className="spoon-member-error" role="alert">{micRequestError}</p>
+                )}
+                {micRequests.length === 0 ? (
+                  <p className="spoon-mic-requests-empty">Chưa có yêu cầu nào.</p>
+                ) : (
+                  <div className="spoon-mic-requests-list">
+                    {micRequests.map((request) => {
+                      const profile = participantProfiles[request.user_id];
+                      const participant = parsedParticipants.find(
+                        (item) => item.identity === request.user_id,
+                      );
+                      const isPresent = Boolean(participant);
+                      return (
+                        <div className="spoon-mic-request-row" key={request.id}>
+                          <AvatarCircle
+                            avatar={profile?.avatar || participant?.meta.avatar}
+                            avatarUrl={profile?.avatar_url || participant?.meta.avatarUrl}
+                            alt={profile?.display_name || participant?.name || "Người nghe"}
+                            className="spoon-member-avatar"
+                          />
+                          <div className="spoon-mic-request-person">
+                            <strong>
+                              {profile?.display_name || participant?.name || "Người nghe"}
+                            </strong>
+                            {!isPresent && <span>Đã rời phòng</span>}
+                          </div>
+                          <div className="spoon-mic-request-actions">
+                            <button
+                              className="is-approve"
+                              disabled={!isPresent || resolvingMicRequestId !== null}
+                              onClick={() => void handleResolveMicRequest(request, true)}
+                              type="button"
+                            >
+                              Đồng ý
+                            </button>
+                            <button
+                              className="is-reject"
+                              disabled={resolvingMicRequestId !== null}
+                              onClick={() => void handleResolveMicRequest(request, false)}
+                              type="button"
+                            >
+                              Từ chối
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             )}
             <div className="spoon-members-list">
               {parsedParticipants.map((participant) => {
@@ -1021,19 +1383,32 @@ function SpoonRoomStage({
                       />
                       <span className="spoon-member-name">{participant.name}</span>
                     </button>
-                    {isDj && <span className="spoon-dj-badge">DJ</span>}
-                    {isManager && !isDj && <span className="spoon-manager-badge">Quản lý</span>}
-                    {participant.identity !== userId && (
-                      <button
-                        className="spoon-member-action"
-                        onClick={() => setGiftTargetId(participant.identity)}
-                        type="button"
-                      >
-                        Tặng quà
-                      </button>
-                    )}
+                    <div className="spoon-member-badges">
+                      {isDj && <span className="spoon-dj-badge">Chủ live</span>}
+                      {!isDj && participant.canPublishMicrophone && (
+                        <span className="spoon-speaker-badge">
+                          {participant.isSpeaking ? "Đang nói" : "Được lên mic"}
+                        </span>
+                      )}
+                      {isManager && !isDj && <span className="spoon-manager-badge">Quản lý</span>}
+                    </div>
                     {!isDj && (
                       <div className="spoon-member-actions">
+                        {room.isHost && participant.identity !== userId && (
+                          <button
+                            className="spoon-member-action is-mic"
+                            disabled={moderatingUserId === participant.identity}
+                            onClick={() =>
+                              void handleToggleMicrophone(
+                                participant.identity,
+                                participant.canPublishMicrophone,
+                              )
+                            }
+                            type="button"
+                          >
+                            {participant.canPublishMicrophone ? "Xuống mic" : "Cho lên mic"}
+                          </button>
+                        )}
                         {room.isHost && participant.identity !== userId && (
                           <button
                             className="spoon-member-action"
@@ -1073,17 +1448,18 @@ function SpoonRoomStage({
           </aside>
         )}
 
-        {giftTargetId && (
+        {giftPickerOpen && !room.isHost && (
           <aside className="spoon-gift-picker" aria-label="Chọn quà ảo">
             <button
               className="spoon-gift-close"
-              onClick={() => setGiftTargetId("")}
+              onClick={() => setGiftPickerOpen(false)}
               type="button"
               aria-label="Đóng"
             >
               <CloseIcon width={14} height={14} />
             </button>
-            <strong>Tặng quà cho {participantProfiles[giftTargetId]?.display_name || "người tham gia"}</strong>
+            <strong>Tặng quà cho chủ live · {resolvedHostName}</strong>
+            {giftError && <p className="spoon-member-error" role="alert">{giftError}</p>}
             <div className="spoon-gift-options">
               {([
                 ["rose", "🌹", "Hoa hồng"],
@@ -1133,7 +1509,12 @@ function SpoonRoomStage({
                 <>
                   {profilePreview.cover_url ? (
                     <div className="spoon-profile-preview-cover">
-                      <Image src={profilePreview.cover_url} alt="" fill unoptimized />
+                      <Image
+                        src={profilePreview.cover_url}
+                        alt=""
+                        fill
+                        sizes="(max-width: 640px) 100vw, 420px"
+                      />
                     </div>
                   ) : (
                     <div className="spoon-profile-preview-cover is-empty" />
@@ -1146,7 +1527,6 @@ function SpoonRoomStage({
                         alt={profilePreview.display_name}
                         width={84}
                         height={84}
-                        unoptimized
                       />
                     ) : (
                       <span className="spoon-profile-preview-avatar is-emoji">
@@ -1176,25 +1556,11 @@ function SpoonRoomStage({
                           {previewFollowing ? "Đang theo dõi" : "Theo dõi"}
                         </button>
                       )}
-                      {profilePreview.id !== userId && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setGiftTargetId(profilePreview.id);
-                            setProfilePreview(null);
-                            setProfilePreviewLoading(false);
-                          }}
-                        >
-                          Tặng quà
-                        </button>
-                      )}
                       <Link
                         className="spoon-profile-preview-link"
                         href={`/profile/${profilePreview.id}`}
-                        onClick={() => {
-                          setProfilePreview(null);
-                          setProfilePreviewLoading(false);
-                        }}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
                         Xem trang cá nhân
                       </Link>
@@ -1232,6 +1598,15 @@ function SpoonRoomStage({
             <StartAudio className="spoon-start-audio-btn" label="Bật âm thanh phòng" />
           </div>
 
+          {!room.isHost && (micRequestFeedback || micRequestError) && (
+            <p
+              className={`spoon-mic-request-feedback${micRequestError ? " is-error" : ""}`}
+              role={micRequestError ? "alert" : "status"}
+            >
+              {micRequestError || micRequestFeedback}
+            </p>
+          )}
+
           <RoomChat
             roomId={roomId}
             userId={userId}
@@ -1255,21 +1630,50 @@ function SpoonRoomStage({
             }
             rightActions={
               <div className="spoon-dock-actions">
-                {room.isHost ? (
+                {!room.isHost && (
+                  <button
+                    className="spoon-dock-icon-btn"
+                    onClick={() => {
+                      setGiftError("");
+                      setGiftPickerOpen(true);
+                    }}
+                    type="button"
+                    aria-label={`Tặng quà cho chủ live ${resolvedHostName}`}
+                    title="Tặng quà cho chủ live"
+                  >
+                    <GiftIcon width={18} height={18} />
+                  </button>
+                )}
+                {room.isHost || localCanPublishMicrophone ? (
                   <TrackToggle
                     className="spoon-mic-toggle"
                     source={Track.Source.Microphone}
                     showIcon
-                    title="Bật/tắt micro"
+                    title={room.isHost ? "Bật/tắt micro chủ phòng" : "Bật/tắt micro"}
+                    aria-label="Bật/tắt micro"
                   />
                 ) : (
-                  <span
-                    className="spoon-dock-icon-btn is-listener"
-                    title="Chế độ người nghe · chỉ DJ phát mic"
-                    aria-label="Chế độ người nghe"
+                  <button
+                    className="spoon-mic-request-btn"
+                    disabled={myMicRequestPending || micRequestSubmitting}
+                    onClick={() => void handleRequestMicrophone()}
+                    type="button"
+                    aria-label={
+                      myMicRequestPending
+                        ? "Yêu cầu lên mic đang chờ chủ phòng"
+                        : "Yêu cầu chủ phòng cho lên mic"
+                    }
+                    title="Xin chủ live cho bạn lên mic"
                   >
-                    <HeadphonesIcon width={18} height={18} />
-                  </span>
+                    <MicrophoneIcon width={17} height={17} />
+                    <span>
+                      {micRequestSubmitting
+                        ? "Đang gửi"
+                        : myMicRequestPending
+                          ? "Đang chờ"
+                          : "Xin mic"}
+                    </span>
+                  </button>
                 )}
                 <button
                   className={`spoon-dock-icon-btn is-heart${hasLiked ? " is-liked" : ""}`}
