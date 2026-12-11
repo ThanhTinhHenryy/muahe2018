@@ -1,4 +1,4 @@
-import { AccessToken } from "livekit-server-sdk";
+import { AccessToken, TrackSource } from "livekit-server-sdk";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
@@ -61,6 +61,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Phòng không tồn tại hoặc đã kết thúc." }, { status: 404 });
   }
 
+  const isHost = room.host_id === userId;
+  let hasMicrophonePermission = isHost;
+  if (!isHost) {
+    const { data: micRequest, error: micRequestError } = await supabase
+      .from("room_mic_requests")
+      .select("status")
+      .eq("room_id", roomId)
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (micRequestError) {
+      console.error("Failed to load microphone permission for room token:", micRequestError);
+      return NextResponse.json(
+        { error: "Chưa cấu hình yêu cầu lên mic. Hãy chạy supabase/schemas/10_room_mic_requests.sql." },
+        { status: 500 },
+      );
+    }
+    hasMicrophonePermission = micRequest?.status === "approved";
+  }
+
   const { data: existingLike, error: likeError } = await supabase
     .from("room_likes")
     .select("room_id")
@@ -80,7 +101,6 @@ export async function POST(request: Request) {
     .eq("id", userId)
     .maybeSingle();
 
-  const isHost = room.host_id === userId;
   let hostProfile = isHost ? profile : null;
 
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -108,9 +128,14 @@ export async function POST(request: Request) {
   accessTokenResult.addGrant({
     roomJoin: true,
     room: roomId,
-    canPublish: isHost,
+    canPublish: hasMicrophonePermission,
     canSubscribe: true,
     canPublishData: true,
+    canPublishSources: isHost
+      ? undefined
+      : hasMicrophonePermission
+        ? [TrackSource.MICROPHONE]
+        : [],
   });
 
   return NextResponse.json({

@@ -9,6 +9,7 @@ type ManageAction =
   | "demote"
   | "mic_on"
   | "mic_off"
+  | "leave_mic"
   | "request_mic"
   | "approve_mic"
   | "reject_mic";
@@ -89,6 +90,7 @@ export async function POST(request: Request) {
       "demote",
       "mic_on",
       "mic_off",
+      "leave_mic",
       "request_mic",
       "approve_mic",
       "reject_mic",
@@ -115,13 +117,43 @@ export async function POST(request: Request) {
   if (action === "request_mic" && actorId !== targetUserId) {
     return NextResponse.json({ error: "Bạn chỉ có thể yêu cầu lên mic cho chính mình." }, { status: 403 });
   }
-  if (action !== "request_mic" && actorId === targetUserId) {
+  if (action === "leave_mic" && actorId !== targetUserId) {
+    return NextResponse.json({ error: "Bạn chỉ có thể tự xuống mic." }, { status: 403 });
+  }
+  if (action !== "request_mic" && action !== "leave_mic" && actorId === targetUserId) {
     return NextResponse.json({ error: "Bạn không thể tự quản lý chính mình." }, { status: 400 });
   }
 
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+  async function addMicRoomEvent(targetId: string, eventType: "mic_up" | "mic_down") {
+    const { data: profiles, error: profilesError } = await adminClient
+      .from("profiles")
+      .select("id, display_name")
+      .in("id", [actorId, targetId]);
+    if (profilesError) {
+      console.error("Failed to load names for microphone room event:", profilesError);
+      return "Đã đổi quyền micro nhưng chưa tạo được thông báo cho cả phòng.";
+    }
+
+    const actorName = profiles?.find((profile) => profile.id === actorId)?.display_name || "Quản lý";
+    const targetName = profiles?.find((profile) => profile.id === targetId)?.display_name || "Người nghe";
+    const { error: eventError } = await adminClient.from("room_events").insert({
+      room_id: roomId,
+      event_type: eventType,
+      actor_id: actorId,
+      actor_name: actorName,
+      target_id: targetId,
+      target_name: targetName,
+    });
+    if (eventError) {
+      console.error("Failed to create microphone room event:", eventError);
+      return "Đã đổi quyền micro nhưng chưa tạo được thông báo cho cả phòng.";
+    }
+    return null;
+  }
+
   const { data: room, error: roomError } = await adminClient
     .from("rooms")
     .select("host_id")
@@ -150,7 +182,7 @@ export async function POST(request: Request) {
   if (hostOnlyAction && !isHost) {
     return NextResponse.json({ error: "Chỉ chủ phòng mới được thực hiện thao tác này." }, { status: 403 });
   }
-  if (!isHost && action !== "request_mic") {
+  if (!isHost && action !== "request_mic" && action !== "leave_mic") {
     const { data: moderator, error: moderatorError } = await adminClient
       .from("room_moderators")
       .select("user_id")
@@ -260,10 +292,14 @@ export async function POST(request: Request) {
         { status: 500 },
       );
     }
+    if (action === "approve_mic") {
+      const warning = await addMicRoomEvent(targetUserId, "mic_up");
+      return NextResponse.json({ ok: true, ...(warning ? { warning } : {}) });
+    }
     return NextResponse.json({ ok: true });
   }
 
-  if (action === "mic_on" || action === "mic_off") {
+  if (action === "mic_on" || action === "mic_off" || action === "leave_mic") {
     if (!targetParticipant) {
       return NextResponse.json({ error: "Người này không còn ở trong phòng." }, { status: 404 });
     }
@@ -273,24 +309,52 @@ export async function POST(request: Request) {
       console.error("Failed to update participant microphone permission:", error);
       return NextResponse.json({ error: "Không thể cập nhật quyền micro." }, { status: 502 });
     }
-    const { error: requestResolutionError } = await adminClient
+    const { data: latestMicRequest, error: latestMicRequestError } = await adminClient
       .from("room_mic_requests")
-      .update({
-        status: action === "mic_on" ? "approved" : "rejected",
-        resolved_at: new Date().toISOString(),
-        resolved_by: actorId,
-      })
+      .select("id")
       .eq("room_id", roomId)
       .eq("user_id", targetUserId)
-      .eq("status", "pending");
-    if (requestResolutionError && requestResolutionError.code !== "42P01") {
-      console.error("Failed to resolve pending microphone request:", requestResolutionError);
-      return NextResponse.json({
-        ok: true,
-        warning: "Đã đổi quyền micro nhưng chưa cập nhật được trạng thái yêu cầu.",
-      });
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latestMicRequestError) {
+      console.error("Failed to load latest microphone request:", latestMicRequestError);
     }
-    return NextResponse.json({ ok: true });
+
+    const resolvedAt = new Date().toISOString();
+    let statusWarning: string | null = latestMicRequestError
+      ? "Đã đổi quyền micro nhưng chưa cập nhật được trạng thái yêu cầu."
+      : null;
+    if (!latestMicRequestError) {
+      const requestResolution = latestMicRequest
+        ? await adminClient
+            .from("room_mic_requests")
+            .update({
+              status: action === "mic_on" ? "approved" : "rejected",
+              resolved_at: resolvedAt,
+              resolved_by: actorId,
+            })
+            .eq("id", latestMicRequest.id)
+        : action === "mic_on"
+          ? await adminClient.from("room_mic_requests").insert({
+              room_id: roomId,
+              user_id: targetUserId,
+              status: "approved",
+              resolved_at: resolvedAt,
+              resolved_by: actorId,
+            })
+          : { error: null };
+      if (requestResolution.error) {
+        console.error("Failed to resolve latest microphone request:", requestResolution.error);
+        statusWarning = "Đã đổi quyền micro nhưng chưa cập nhật được trạng thái yêu cầu.";
+      }
+    }
+    const warning = await addMicRoomEvent(
+      targetUserId,
+      action === "mic_on" ? "mic_up" : "mic_down",
+    );
+    const warnings = [statusWarning, warning].filter(Boolean).join(" ");
+    return NextResponse.json({ ok: true, ...(warnings ? { warning: warnings } : {}) });
   }
 
   const { data: profiles, error: profilesError } = await adminClient

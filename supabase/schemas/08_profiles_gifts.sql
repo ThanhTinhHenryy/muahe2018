@@ -368,10 +368,19 @@ create table if not exists public.room_gifts (
   room_id uuid not null references public.rooms (id) on delete cascade,
   sender_id uuid not null references public.profiles (id) on delete cascade,
   receiver_id uuid not null references public.profiles (id) on delete cascade,
-  gift_type text not null check (gift_type in ('rose', 'coffee', 'star', 'crown')),
+  gift_type text not null check (
+    gift_type in ('rose', 'coffee', 'star', 'crown', 'knife', 'slipper', 'bomb')
+  ),
   created_at timestamptz not null default now(),
   check (sender_id <> receiver_id)
 );
+
+alter table public.room_gifts
+  drop constraint if exists room_gifts_gift_type_check;
+
+alter table public.room_gifts
+  add constraint room_gifts_gift_type_check
+  check (gift_type in ('rose', 'coffee', 'star', 'crown', 'knife', 'slipper', 'bomb'));
 
 create index if not exists room_gifts_room_created_idx
   on public.room_gifts (room_id, created_at desc);

@@ -1508,7 +1508,6 @@ button {
 }
 
 .spoon-host-avatar,
-.spoon-guest-avatar,
 .spoon-member-avatar {
   flex: 0 0 auto;
   border-radius: 50%;
@@ -1658,44 +1657,86 @@ button {
   color: rgb(255 255 255 / 78%);
 }
 
-.spoon-guest-card {
+.spoon-speakers-panel {
   position: absolute;
   z-index: 4;
-  top: 132px;
-  right: 14px;
   display: flex;
   flex-direction: column;
+  top: 148px;
+  right: 14px;
+  left: 14px;
+  gap: 7px;
+  pointer-events: none;
+}
+
+.spoon-speakers-panel > strong {
+  color: rgb(255 255 255 / 76%);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.spoon-speakers-list {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 2px 5px;
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+
+.spoon-speakers-list::-webkit-scrollbar {
+  display: none;
+}
+
+.spoon-speaker-card {
+  display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  width: 96px;
-  padding: 26px 8px 10px;
-  border: 1px solid rgb(255 255 255 / 12%);
+  gap: 7px;
+  max-width: 180px;
+  padding: 7px 10px 7px 7px;
+  border: 1px solid rgb(119 206 237 / 24%);
   border-radius: 14px;
-  background: rgb(16 16 20 / 74%);
-  backdrop-filter: blur(12px);
-  animation: spoon-popover-enter 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
-}
-
-.spoon-guest-card.is-speaking {
-  border-color: #ff7833;
-  animation: spoon-speaking-pulse 1.5s ease-in-out infinite;
-}
-
-.spoon-guest-avatar {
-  position: absolute;
-  top: -20px;
-  width: 44px;
-  height: 44px;
-  border: 2px solid rgb(255 255 255 / 22%);
-}
-
-.spoon-guest-name {
-  max-width: 100%;
-  overflow: hidden;
+  background: rgb(8 20 27 / 88%);
   color: #ffffff;
+  font: inherit;
+  text-align: left;
+  backdrop-filter: blur(12px);
+}
+
+.spoon-speaker-card.is-speaking {
+  border-color: rgb(88 180 218 / 72%);
+  box-shadow: 0 0 18px rgb(88 180 218 / 22%);
+}
+
+.spoon-speaker-avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: 1px solid rgb(119 206 237 / 28%);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.spoon-speaker-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spoon-speaker-copy > span {
+  overflow: hidden;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spoon-speaker-copy small {
+  color: #9bd8f0;
+  font-size: 9px;
   white-space: nowrap;
 }
 
@@ -1753,6 +1794,32 @@ button {
   max-height: 210px;
   margin-top: 10px;
   overflow-y: auto;
+}
+
+.spoon-member-group {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  margin-top: 10px;
+}
+
+.spoon-member-group h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  color: rgb(255 255 255 / 82%);
+  font-size: 11px;
+}
+
+.spoon-member-group h2 span {
+  color: #9bd8f0;
+}
+
+.spoon-member-group .spoon-members-list {
+  max-height: 150px;
+  margin-top: 7px;
 }
 
 .spoon-member-row {
@@ -2156,6 +2223,52 @@ button {
   padding: 10px 14px 16px;
 }
 
+.spoon-action-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.spoon-action-menu-popover {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 10px);
+  left: 0;
+  display: flex;
+  width: min(248px, calc(100vw - 32px));
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid rgb(119 206 237 / 22%);
+  border-radius: 16px;
+  background: rgb(8 20 27 / 97%);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 48%);
+  backdrop-filter: blur(16px);
+}
+
+.spoon-action-menu-popover button {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: #ecf8fc;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.spoon-action-menu-popover button:hover:not(:disabled) {
+  background: rgb(119 206 237 / 12%);
+}
+
+.spoon-action-menu-popover button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
 .spoon-dock-actions {
   display: flex;
   align-items: center;
@@ -2251,27 +2364,6 @@ button {
   place-items: center;
   flex: 0 0 auto;
   color: rgb(255 255 255 / 65%);
-}
-
-.spoon-chat-attach-btn {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: rgb(255 255 255 / 70%);
-}
-
-.spoon-chat-attach-btn:hover:not(:disabled) {
-  background: rgb(255 255 255 / 10%);
-  color: #ffffff;
-}
-
-.spoon-chat-attach-btn:disabled {
-  opacity: 0.4;
 }
 
 .spoon-chat-hidden-file {
@@ -2815,7 +2907,7 @@ button {
 
 .spoon-gift-options {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin-top: 12px;
 }
@@ -2858,6 +2950,31 @@ button {
   bottom: 90px;
   font-size: 44px;
   animation: spoon-gift-rise 2.6s ease-out forwards;
+}
+
+.spoon-gift-notifications {
+  position: absolute;
+  z-index: 17;
+  top: 76px;
+  left: 50%;
+  display: grid;
+  gap: 6px;
+  width: min(360px, calc(100% - 24px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.spoon-gift-notifications p {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 14px;
+  background: rgb(18 18 22 / 92%);
+  box-shadow: 0 12px 30px rgb(0 0 0 / 32%);
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+  backdrop-filter: blur(12px);
 }
 
 @keyframes spoon-gift-rise {
@@ -4221,7 +4338,7 @@ button {
 }
 
 .spoon-profile-preview-actions {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .spoon-profile-preview-actions.is-own-profile {
@@ -4231,6 +4348,12 @@ button {
 .spoon-profile-preview-link {
   background: rgb(255 255 255 / 10%) !important;
   border: 1px solid rgb(255 255 255 / 12%) !important;
+}
+
+.spoon-profile-preview-error {
+  margin: 10px 0 0;
+  color: #ff9a8b;
+  font-size: 12px;
 }
 
 .profile-social-post-actions {
@@ -4835,10 +4958,6 @@ body {
   background: radial-gradient(circle, rgb(72 168 210 / 26%) 0%, transparent 70%);
 }
 
-.spoon-guest-card.is-speaking {
-  border-color: #58b4da;
-}
-
 @keyframes spoon-speaking-pulse {
   0%,
   100% {
@@ -5412,33 +5531,18 @@ body {
   font-weight: 800;
 }
 
-.spoon-guest-card {
-  gap: 2px;
-  padding-top: 27px;
-  border-color: rgb(119 206 237 / 25%);
-  background: rgb(8 20 27 / 88%);
-  box-shadow: 0 12px 30px rgb(0 0 0 / 30%);
-}
-
-.spoon-guest-card.is-speaking {
-  border-color: #58b4da;
-  box-shadow: 0 0 24px rgb(88 180 218 / 24%);
-}
-
-.spoon-guest-status {
-  color: #9bd8f0;
-  font-size: 9px;
-}
-
 .spoon-members-popover {
   max-height: min(72dvh, 620px);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .spoon-members-list {
   min-height: 0;
+}
+
+.spoon-member-group {
+  flex: 0 1 auto;
 }
 
 .spoon-member-row {
@@ -5576,37 +5680,6 @@ body {
   opacity: 0.48;
 }
 
-.spoon-mic-request-btn {
-  display: inline-flex;
-  min-width: 82px;
-  height: 42px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
-  border: 1px solid rgb(119 206 237 / 34%);
-  border-radius: 999px;
-  background: rgb(25 83 105 / 92%);
-  color: #e7f8ff;
-  font-size: 11px;
-  font-weight: 700;
-  transition: background-color 0.18s ease, transform 0.18s ease;
-}
-
-.spoon-mic-request-btn:hover:not(:disabled) {
-  background: rgb(39 111 139 / 96%);
-}
-
-.spoon-mic-request-btn:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.spoon-mic-request-btn:disabled {
-  cursor: default;
-  opacity: 0.72;
-}
-
 .spoon-mic-request-feedback {
   align-self: center;
   max-width: calc(100% - 28px);
@@ -5638,8 +5711,27 @@ body {
     padding: 6px 8px;
   }
 
-  .spoon-mic-request-btn {
-    min-width: 42px;
-    padding: 0 9px;
+  .spoon-bottom-dock {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    grid-template-areas:
+      "menu actions"
+      "input input";
+    gap: 8px;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .spoon-action-menu {
+    grid-area: menu;
+  }
+
+  .spoon-chat-input-pill {
+    grid-area: input;
+    width: 100%;
+  }
+
+  .spoon-dock-actions {
+    grid-area: actions;
+    justify-self: end;
   }
 }

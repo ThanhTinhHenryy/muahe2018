@@ -14,7 +14,6 @@ import { getSupabaseClient } from "@/lib/supabase/client";
 import {
   CloseIcon,
   HeadphonesIcon,
-  ImageIcon,
   MessageIcon,
   SendIcon,
   TrashIcon,
@@ -29,13 +28,16 @@ export type RoomNotice = {
     | "chat_unbanned"
     | "kicked"
     | "manager_added"
-    | "manager_removed";
+    | "manager_removed"
+    | "mic_up"
+    | "mic_down";
   userId: string;
   name: string;
   avatar: string;
   avatarUrl: string | null;
   isDj: boolean;
   createdAt: string;
+  actorId?: string;
   actorName?: string;
   targetName?: string;
 };
@@ -459,12 +461,15 @@ export default function RoomChat({
               const { notice } = entry;
               const isJoin = notice.type === "join";
               const isPresence = isJoin || notice.type === "leave";
+              const isSelfMicDown = notice.type === "mic_down" && notice.actorId === notice.userId;
               const activityText: Record<Exclude<RoomNotice["type"], "join" | "leave">, string> = {
                 chat_banned: "đã cấm chat",
                 chat_unbanned: "đã gỡ cấm chat cho",
                 kicked: "đã mời ra khỏi phòng",
                 manager_added: "đã bổ nhiệm làm quản lý",
                 manager_removed: "đã gỡ quyền quản lý của",
+                mic_up: "đã mời lên mic",
+                mic_down: "đã mời xuống mic",
               };
               return (
                 <div
@@ -493,6 +498,10 @@ export default function RoomChat({
                     {isPresence ? (
                       <>
                         <strong>{notice.name}</strong> {isJoin ? "đã vào phòng" : "đã rời phòng"}
+                      </>
+                    ) : isSelfMicDown ? (
+                      <>
+                        <strong>{notice.name}</strong> đã tự xuống mic
                       </>
                     ) : (
                       <>
@@ -628,19 +637,11 @@ export default function RoomChat({
           <input
             accept="image/jpeg,image/png,image/webp"
             className="spoon-chat-hidden-file"
+            id={`room-chat-image-${roomId}`}
             onChange={handleImageChange}
             ref={imageInputRef}
             type="file"
           />
-          <button
-            aria-label="Chọn ảnh gửi trong chat"
-            className="spoon-chat-attach-btn"
-            disabled={isChatBanned || sending}
-            onClick={() => imageInputRef.current?.click()}
-            type="button"
-          >
-            <ImageIcon width={16} height={16} />
-          </button>
           <button
             className="spoon-chat-send-btn"
             disabled={sending || isChatBanned || (!content.trim() && !imageFile)}
